@@ -7,7 +7,7 @@ import torch
 
 from assignment.training.data.cache import RAW_ACTION_DIM, STRIDE
 from assignment.training.training.jepa import amp_dtype
-from assignment.training.training.policy import load_policy
+from assignment.training.training.policy import load_policy, state_features
 
 
 class LatentPolicyAgent:
@@ -54,6 +54,42 @@ class LatentPolicyAgent:
         if seed is not None:
             self.generator.manual_seed(int(seed))
         self.history, self.queue = [], []
+        # The agent's own record of what it has done, for policies that take it as input.
+        cfg = getattr(getattr(self, 'policy', None), 'cfg', None)
+        self.done_blocks, self.done_steps = [], 0
+        self.targets = np.asarray(cfg.state_init, np.float64) if getattr(cfg, 'state', False) else None
+
+    def _extra(self, n=1):
+        """History / state inputs built from this agent's executed actions (None for plain policies)."""
+        cfg = self.policy.cfg
+        if not (getattr(cfg, 'history', 0) or getattr(cfg, 'state', False)):
+            return None
+        extra = {}
+        if cfg.history:
+            past = self.done_blocks[-cfg.history:]
+            pad = cfg.history-len(past)
+            hist = np.zeros((cfg.history, cfg.action_dim), np.float32)
+            if past:
+                hist[pad:] = (np.stack(past)-self.a_mean)/self.a_std
+            valid = np.arange(cfg.history) >= pad
+            extra['hist'] = torch.from_numpy(hist).to(self.device)[None].expand(n, -1, -1)
+            extra['hist_valid'] = torch.from_numpy(valid).to(self.device)[None].expand(n, -1)
+        if cfg.state:
+            low, high = np.asarray(cfg.state_low), np.asarray(cfg.state_high)
+            feats = state_features(self.targets, self.done_steps, low, high)
+            extra['state'] = torch.from_numpy(feats).to(self.device)[None].expand(n, -1)
+        return extra
+
+    def _record(self, block):
+        """Update the agent's own history with a (STRIDE, 25) block it is about to execute."""
+        cfg = self.policy.cfg
+        if getattr(cfg, 'history', 0):
+            self.done_blocks = (self.done_blocks+[np.asarray(block, np.float32).reshape(-1)])[-cfg.history:]
+        if getattr(cfg, 'state', False):
+            low, high, scale = (np.asarray(v, np.float64) for v in (cfg.state_low, cfg.state_high, cfg.state_scale))
+            for a in np.clip(np.asarray(block, np.float64), -1, 1):
+                self.targets = np.clip(self.targets+a*scale, low, high)
+        self.done_steps += STRIDE
 
     @torch.no_grad()
     def step(self, frame):
@@ -64,10 +100,12 @@ class LatentPolicyAgent:
         if not self.queue:
             ctx = [self.history[0]]*(self.policy.cfg.context-len(self.history))+self.history
             blocks = self.policy.sample(torch.stack(ctx)[None], self.generate, self.n_steps, self.lag,
-                                        self.generator)[0, :self.execute].cpu().numpy()
+                                        self.generator, self._extra())[0, :self.execute].cpu().numpy()
             raw = np.clip(blocks*self.a_std+self.a_mean, -1, 1).reshape(-1, STRIDE, RAW_ACTION_DIM)
             self.queue = list(raw)
-        return self.queue.pop(0)
+        block = self.queue.pop(0)
+        self._record(block)
+        return block
 
 
 class GoalPlanningAgent(LatentPolicyAgent):
@@ -128,7 +166,7 @@ class GoalPlanningAgent(LatentPolicyAgent):
             pctx = [self.history[0]]*(self.policy.cfg.context-len(self.history))+self.history
             n = self.candidates
             blocks = self.policy.sample(torch.stack(pctx)[None].expand(n, -1, -1), self.generate, self.n_steps,
-                                        self.lag, self.generator)
+                                        self.lag, self.generator, self._extra(n))
             best = 0
             if n > 1:
                 # Pair the C-1 earlier context frames with the C-1 blocks executed after them,
@@ -143,5 +181,6 @@ class GoalPlanningAgent(LatentPolicyAgent):
             raw = np.clip(blocks[best, :self.execute].cpu().numpy()*self.a_std+self.a_mean, -1, 1)
             self.queue = list(raw.reshape(-1, STRIDE, RAW_ACTION_DIM))
         block = self.queue.pop(0)
+        self._record(block)
         self.executed.append(torch.from_numpy((block.reshape(-1)-self.a_mean)/self.a_std).to(self.device))
         return block

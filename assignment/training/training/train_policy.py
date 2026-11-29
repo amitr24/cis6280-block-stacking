@@ -14,19 +14,20 @@ import time
 import torch
 
 from assignment.training.training.jepa import amp_dtype, autocast
-from assignment.training.training.policy import DFPolicy, LatentData, PolicyConfig, save_policy
+from assignment.training.training.policy import (DFPolicy, LatentData, MixedData, PolicyConfig, hand_constants,
+                                                  load_policy, save_policy)
 
 
 @torch.no_grad()
 def evaluate(model, val, generator, batch=4096):
-    z, actions, mask = val.sample(generator, batch)
+    z, actions, mask, extra = val.sample(generator, batch)
     dtype = amp_dtype(training=True)
     with autocast(dtype):
-        loss = float(model.loss(z, actions, mask, generator))
+        loss = float(model.loss(z, actions, mask, generator, extra))
         out = dict(val_loss=loss)
         for h in sorted({1, 4, model.cfg.horizon}):
             for lag in (0, 1) if h > 1 else (0,):
-                pred = model.sample(z, h, lag=lag, generator=generator)
+                pred = model.sample(z, h, lag=lag, generator=generator, extra=extra)
                 err = (pred-actions[:, :h]).square().mean(-1)
                 m = mask[:, :h]
                 out[f'mse_h{h}_lag{lag}_first'] = float(err[:, 0][m[:, 0]].mean())
@@ -53,18 +54,41 @@ def main():
     p.add_argument('--eval-every', type=int, default=5000)
     p.add_argument('--save-every', type=int, default=20000)
     p.add_argument('--max-sigma', type=float, default=None, help='Train only on episodes with action noise <= this')
+    p.add_argument('--history', type=int, default=0, help='Past executed action blocks given to the policy')
+    p.add_argument('--state', action='store_true', help='Give the policy its commanded actuator targets + time')
+    p.add_argument('--history-dropout', type=float, default=0., help='Drop the whole history for this share of samples')
+    p.add_argument('--extra-cache', action='append', default=[],
+                   help='More training data as CACHE,LATENTS,SHARE (e.g. DAgger data; SHARE of each batch)')
+    p.add_argument('--init', type=Path, default=None, help='Start from this policy checkpoint (same config)')
     p.add_argument('--seed', type=int, default=0)
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(args.seed)
-    device = 'cuda'
+    device = 'cuda' if torch.cuda.is_available() else 'cpu'
     dtype = amp_dtype(training=True)
-    train = LatentData(args.cache, args.latents, 'train', args.context, args.horizon, device, args.max_sigma)
-    val = LatentData(args.cache, args.latents, 'val', args.context, args.horizon, device, args.max_sigma)
+    consts = hand_constants() if args.state else None
+    train = LatentData(args.cache, args.latents, 'train', args.context, args.horizon, device, args.max_sigma,
+                       args.history, consts)
+    val = LatentData(args.cache, args.latents, 'val', args.context, args.horizon, device, args.max_sigma,
+                     args.history, consts)
+    if args.extra_cache:
+        parts, shares = [train], []
+        for spec in args.extra_cache:
+            cache, latents, share = spec.split(',')
+            parts.append(LatentData(cache, latents, 'train', args.context, args.horizon, device, None,
+                                    args.history, consts))
+            shares.append(float(share))
+        train = MixedData(parts, [1-sum(shares)]+shares)
     stats = json.loads((args.latents/'latents.json').read_text())
     cfg = PolicyConfig(latent_dim=stats['dim'], context=args.context, horizon=args.horizon, dim=args.dim,
-                       depth=args.depth, heads=args.heads, mlp=4*args.dim)
+                       depth=args.depth, heads=args.heads, mlp=4*args.dim, history=args.history, state=args.state,
+                       history_dropout=args.history_dropout, **(consts or {}))
     model = DFPolicy(cfg).to(device)
+    if args.init:
+        start, _ = load_policy(args.init, device)
+        if asdict(start.cfg) != asdict(cfg):
+            raise ValueError(f'--init policy config differs: {asdict(start.cfg)} vs {asdict(cfg)}')
+        model.load_state_dict(start.state_dict())
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     decay_params, other_params = [], []
     for name, prm in model.named_parameters():
@@ -87,9 +111,9 @@ def main():
     log = open(args.out/'train-log.jsonl', 'a')
     t0, running = time.time(), []
     for step in range(1, args.steps+1):
-        z, actions, mask = train.sample(gen, args.batch)
+        z, actions, mask, extra = train.sample(gen, args.batch)
         with autocast(dtype):
-            loss = model.loss(z, actions, mask, gen)
+            loss = model.loss(z, actions, mask, gen, extra)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         grad = float(torch.nn.utils.clip_grad_norm_(model.parameters(), 1.))

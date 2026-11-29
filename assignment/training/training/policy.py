@@ -11,6 +11,15 @@ independent noise level, attention over action tokens is causal, so at test
 time any prefix of the chunk can be generated (variable horizon) and the noise
 levels can follow a pyramid schedule. Noise process: rectified flow,
 x_t = (1-t) a + t eps, the network predicts v = eps - a.
+
+Optional agent-state inputs (both computed only from the agent's own executed actions,
+so they are available at test time through the same step(frame) interface):
+  history=H  the H action blocks executed before the current frame, one token each.
+  state=True one token with the 25 actuator targets the agent has commanded so far
+             (targets = clip(targets + action * action_scale, low, high) from a nominal
+             start; finger targets are exact, the wrist is relative to a nominal start
+             that varies by about 1 cm between scenes), scaled to [-1, 1], plus the
+             elapsed fraction of the 1,795-step episode.
 """
 from dataclasses import asdict, dataclass
 import json
@@ -48,11 +57,55 @@ def episode_limits(index):
                      if e['episode_id'] in control else e['length']-1 for e in episodes])
 
 
+HORIZON_STEPS = 1795
+STATE_DIM = RAW_ACTION_DIM+1
+
+
+def hand_constants(seed=400000):
+    """Nominal start targets, actuator limits and action scale of the Sharpa hand (lists)."""
+    from cube_pick.varied_boxes import VariedBoxEnv
+    env = VariedBoxEnv(seed=seed, resolution=64)
+    try:
+        env.reset()
+        return dict(state_init=env.targets.tolist(), state_low=env.low.tolist(), state_high=env.high.tolist(),
+                    state_scale=env.action_scale.tolist())
+    finally:
+        env.close()
+
+
+def state_features(targets, steps, low, high):
+    """(..., 25) commanded targets and elapsed control steps -> (..., 26) features in about [-1, 1]."""
+    scaled = 2*(targets-low)/(high-low)-1
+    return np.concatenate([scaled, np.asarray(steps, np.float32)[..., None]/HORIZON_STEPS], -1).astype(np.float32)
+
+
+def reconstruct_states(raw, starts, lengths, consts, chunk=4096):
+    """Per frame: features of the targets in force BEFORE that frame's action block is executed."""
+    init, low, high, scale = (np.asarray(consts[k], np.float64) for k in
+                              ('state_init', 'state_low', 'state_high', 'state_scale'))
+    out = np.empty((len(raw), STATE_DIM), np.float32)
+    for c in range(0, len(starts), chunk):
+        st, ln = starts[c:c+chunk], lengths[c:c+chunk]
+        targets = np.tile(init, (len(st), 1))
+        for k in range(int(ln.max())):
+            alive = k < ln
+            idx = st[alive]+k
+            out[idx] = state_features(targets[alive], np.full(len(idx), k*STRIDE), low, high)
+            block = np.clip(raw[idx].reshape(-1, STRIDE, RAW_ACTION_DIM).astype(np.float64), -1, 1)
+            cur = targets[alive]
+            for s in range(STRIDE):
+                cur = np.clip(cur+block[:, s]*scale, low, high)
+            targets[alive] = cur
+    return out
+
+
 class LatentData:
     """GPU-resident latents and action blocks; samples (context latents, target blocks, mask)."""
 
-    def __init__(self, cache, latents, split, context, horizon, device, max_sigma=None):
+    def __init__(self, cache, latents, split, context, horizon, device, max_sigma=None, history=0, state=None):
+        """state: None, or the hand_constants() dict to build commanded-target features with."""
         cache, latents = Path(cache), Path(latents)
+        self.history = history
         index = json.loads((cache/'index.json').read_text())
         stats = json.loads((latents/'latents.json').read_text())
         total, dim = index['frames'], stats['dim']
@@ -63,9 +116,21 @@ class LatentData:
         self.a_std = np.tile(np.asarray(index['action_std'], np.float32), STRIDE)
         self.z = torch.from_numpy(np.array(np.memmap(latents/'latents.f16', np.float16, 'r',
                                                      shape=(total, dim)))).to(device)
-        actions = np.memmap(cache/'actions.f32', np.float32, 'r', shape=(total, STRIDE*RAW_ACTION_DIM))
+        actions = np.asarray(np.memmap(cache/'actions.f32', np.float32, 'r', shape=(total, STRIDE*RAW_ACTION_DIM)))
         act_dtype = amp_dtype()
-        self.actions = torch.from_numpy((np.asarray(actions)-self.a_mean)/self.a_std).to(device, act_dtype)
+        self.actions = torch.from_numpy((actions-self.a_mean)/self.a_std).to(device, act_dtype)
+        # Training targets: separate labels when the cache has them (DAgger: teacher labels at states the
+        # student visited); the executed actions above still drive the history / state inputs.
+        self.targets = self.actions
+        if (cache/'labels.f32').exists():
+            labels = np.memmap(cache/'labels.f32', np.float32, 'r', shape=(total, STRIDE*RAW_ACTION_DIM))
+            self.targets = torch.from_numpy((np.asarray(labels)-self.a_mean)/self.a_std).to(device, act_dtype)
+        self.state = None
+        if state is not None:
+            starts = np.array([e['start'] for e in index['episodes']])
+            lengths = np.array([e['length'] for e in index['episodes']])
+            self.state = torch.from_numpy(reconstruct_states(actions, starts, lengths, state)).to(device)
+        del actions
         first, limit, anchors = np.zeros(total, np.int64), np.zeros(total, np.int64), []
         for e, n in zip(index['episodes'], episode_limits(index)):
             s = e['start']
@@ -87,7 +152,41 @@ class LatentData:
         steps = g[:, None]+torch.arange(self.horizon, device=self.device)
         mask = steps < self.limit[g][:, None]
         steps = torch.minimum(steps, self.limit[g][:, None]-1)
-        return self.normalize(self.z[ctx]), self.actions[steps].float(), mask
+        extra = None
+        if self.history or self.state is not None:
+            extra = {}
+            if self.history:
+                past = g[:, None]-torch.arange(self.history, 0, -1, device=self.device)
+                extra['hist_valid'] = past >= self.first[g][:, None]
+                extra['hist'] = self.actions[torch.maximum(past, self.first[g][:, None])].float()
+            if self.state is not None:
+                extra['state'] = self.state[g]
+        return self.normalize(self.z[ctx]), self.targets[steps].float(), mask, extra
+
+
+class MixedData:
+    """Samples a fixed share of every batch from each LatentData (e.g. original data + DAgger data)."""
+
+    def __init__(self, parts, weights):
+        self.parts, w = parts, np.asarray(weights, np.float64)
+        self.weights = w/w.sum()
+        first = parts[0]
+        self.a_mean, self.a_std, self.device = first.a_mean, first.a_std, first.device
+        self.anchors = torch.cat([q.anchors for q in parts])  # only its length is used (logging)
+        for q in parts[1:]:
+            if not (np.allclose(q.a_mean, first.a_mean) and np.allclose(q.a_std, first.a_std)
+                    and torch.allclose(q.z_mean, first.z_mean) and torch.allclose(q.z_std, first.z_std)):
+                raise ValueError('all caches must share action and latent normalization')
+
+    def sample(self, generator, batch):
+        counts = np.floor(self.weights*batch).astype(int)
+        counts[0] += batch-counts.sum()
+        outs = [q.sample(generator, int(n)) for q, n in zip(self.parts, counts) if n > 0]
+        z, actions, mask = (torch.cat([o[i] for o in outs]) for i in range(3))
+        extra = None
+        if outs[0][3] is not None:
+            extra = {k: torch.cat([o[3][k] for o in outs]) for k in outs[0][3]}
+        return z, actions, mask, extra
 
 
 # ----------------------------------------------------------------------------- model
@@ -132,6 +231,17 @@ class PolicyConfig:
     depth: int = 8
     heads: int = 8
     mlp: int = 2048
+    history: int = 0                # past executed action blocks as input tokens
+    state: bool = False             # one token of commanded actuator targets + elapsed time
+    history_dropout: float = 0.     # training only: drop the whole history for this share of samples
+    state_init: list = None         # hand constants used to reconstruct targets (from hand_constants())
+    state_low: list = None
+    state_high: list = None
+    state_scale: list = None
+
+    @property
+    def n_obs(self):
+        return self.context+self.history+int(self.state)
 
 
 class DFPolicy(nn.Module):
@@ -143,9 +253,14 @@ class DFPolicy(nn.Module):
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
-        d, c, h = cfg.dim, cfg.context, cfg.horizon
+        d, c, h = cfg.dim, cfg.n_obs, cfg.horizon
         self.obs_in = nn.Sequential(nn.Linear(cfg.latent_dim, d), nn.GELU(), nn.Linear(d, d))
         self.act_in = nn.Linear(cfg.action_dim, d)
+        if cfg.history:
+            self.hist_in = nn.Linear(cfg.action_dim, d)
+            self.hist_pad = nn.Parameter(torch.zeros(1, 1, d))
+        if cfg.state:
+            self.state_in = nn.Sequential(nn.Linear(STATE_DIM, d), nn.GELU(), nn.Linear(d, d))
         self.pos = nn.Parameter(torch.randn(1, c+h, d)*.02)
         self.t_embed = nn.Sequential(nn.Linear(256, d), nn.SiLU(), nn.Linear(d, d))
         self.obs_cond = nn.Parameter(torch.zeros(1, 1, d))
@@ -159,10 +274,25 @@ class DFPolicy(nn.Module):
         q, k = torch.arange(c+h)[:, None], torch.arange(c+h)[None]
         self.register_buffer('mask', (k < c) | (k <= q), persistent=False)
 
-    def forward(self, z, x, t):
+    def observe(self, z, extra=None):
+        """Observation tokens: context latents, then past action blocks, then the state token."""
+        parts = [self.obs_in(z)]
+        if self.cfg.history or self.cfg.state:
+            if extra is None:
+                raise ValueError('this policy needs extra=dict(hist=..., hist_valid=..., state=...)')
+        if self.cfg.history:
+            hist = self.hist_in(extra['hist'])
+            valid = extra['hist_valid'][..., None]
+            parts.append(torch.where(valid, hist, self.hist_pad.to(hist.dtype)))
+        if self.cfg.state:
+            parts.append(self.state_in(extra['state'])[:, None])
+        return torch.cat(parts, 1)
+
+    def forward(self, z, x, t, extra=None):
         """z: (B, C, latent), x: noisy actions (B, h, action), t: (B, h) noise levels -> velocity (B, h, action)."""
-        c, h = z.size(1), x.size(1)
-        tokens = torch.cat([self.obs_in(z), self.act_in(x)], 1)+self.pos[:, :c+h]
+        obs = self.observe(z, extra)
+        c, h = obs.size(1), x.size(1)
+        tokens = torch.cat([obs, self.act_in(x)], 1)+self.pos[:, :c+h]
         cond = torch.cat([self.obs_cond.expand(len(z), c, -1), self.t_embed(timestep_embedding(t, 256))], 1)
         mask = self.mask[:c+h, :c+h]
         for block in self.blocks:
@@ -170,16 +300,19 @@ class DFPolicy(nn.Module):
         shift, scale = self.out_ada(cond[:, c:]).chunk(2, -1)
         return self.out(modulate(self.norm(tokens[:, c:]), shift, scale))
 
-    def loss(self, z, actions, mask, generator=None):
+    def loss(self, z, actions, mask, generator=None, extra=None):
         """Diffusion-forcing flow-matching loss with independent per-token noise levels."""
+        if extra is not None and self.cfg.history and self.training and self.cfg.history_dropout > 0:
+            keep = torch.rand(len(z), 1, device=z.device, generator=generator) >= self.cfg.history_dropout
+            extra = dict(extra, hist_valid=extra['hist_valid'] & keep)
         t = torch.rand(actions.shape[:2], device=actions.device, generator=generator)
         eps = torch.randn(actions.shape, device=actions.device, generator=generator)
         x = (1-t[..., None])*actions+t[..., None]*eps
-        err = (self(z, x, t).float()-(eps-actions)).square().mean(-1)
+        err = (self(z, x, t, extra).float()-(eps-actions)).square().mean(-1)
         return (err*mask).sum()/mask.sum().clamp(min=1)
 
     @torch.no_grad()
-    def sample(self, z, steps=None, n_steps=10, lag=0, generator=None):
+    def sample(self, z, steps=None, n_steps=10, lag=0, generator=None, extra=None):
         """Generate `steps` action blocks by Euler integration from t=1 (noise) to t=0 (data).
 
         lag=0: all tokens share one noise level at each step (full-sequence generation).
@@ -194,7 +327,7 @@ class DFPolicy(nn.Module):
             t_next = (1-(s+1-offset)/n_steps).clamp(0, 1)
             if not (t_now > t_next).any():
                 continue
-            v = self(z, x, t_now.expand(len(z), h)).float()
+            v = self(z, x, t_now.expand(len(z), h), extra).float()
             x = x+(t_next-t_now)[None, :, None]*v
         return x
 
