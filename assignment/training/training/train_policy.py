@@ -2,6 +2,12 @@
 
 Checkpoints hold EMA weights plus everything the closed-loop agent needs
 (encoder path, latent mean/std, and action mean/std).
+
+--precision fp16 trains with float16 autocast and dynamic loss scaling, for GPUs without
+native bfloat16 (e.g. T4), where the default (auto) would train in float32.
+--resume continues exactly where an interrupted run stopped (model, EMA, optimizer,
+learning-rate schedule, loss scale, random state), from <out>/train-state.pt, which is
+rewritten at every --save-every.
 """
 import argparse
 import copy
@@ -19,9 +25,8 @@ from assignment.training.training.policy import (DFPolicy, LatentData, MixedData
 
 
 @torch.no_grad()
-def evaluate(model, val, generator, batch=4096):
+def evaluate(model, val, generator, dtype, batch=4096):
     z, actions, mask, extra = val.sample(generator, batch)
-    dtype = amp_dtype(training=True)
     with autocast(dtype):
         loss = float(model.loss(z, actions, mask, generator, extra))
         out = dict(val_loss=loss)
@@ -61,16 +66,19 @@ def main():
                    help='More training data as CACHE,LATENTS,SHARE (e.g. DAgger data; SHARE of each batch)')
     p.add_argument('--init', type=Path, default=None, help='Start from this policy checkpoint (same config)')
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--precision', choices=('auto', 'bf16', 'fp16', 'fp32'), default='auto',
+                   help='auto: bf16 where native, else fp32; fp16 uses loss scaling (for T4-class GPUs)')
+    p.add_argument('--resume', action='store_true', help='Continue from <out>/train-state.pt if it exists')
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(args.seed)
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    dtype = amp_dtype(training=True)
+    dtype = dict(auto=amp_dtype(training=True), bf16=torch.bfloat16, fp16=torch.float16,
+                 fp32=torch.float32)[args.precision]
     consts = hand_constants() if args.state else None
     train = LatentData(args.cache, args.latents, 'train', args.context, args.horizon, device, args.max_sigma,
                        args.history, consts)
-    val = LatentData(args.cache, args.latents, 'val', args.context, args.horizon, device, args.max_sigma,
-                     args.history, consts)
+    val = train.split_view('val', args.max_sigma)   # same arrays, val anchors (no second copy in memory)
     if args.extra_cache:
         parts, shares = [train], []
         for spec in args.extra_cache:
@@ -108,16 +116,41 @@ def main():
                           parameters=info['parameters'])), flush=True)
     gen = torch.Generator(device).manual_seed(args.seed)
     val_gen = torch.Generator(device)
+    scaler = torch.amp.GradScaler(device, enabled=dtype == torch.float16)
+    state_path, first_step = args.out/'train-state.pt', 1
+    if args.resume and state_path.exists():
+        st = torch.load(state_path, map_location=device, weights_only=False)
+        if st['steps'] != args.steps or st['config'] != asdict(cfg):
+            raise ValueError(f'--resume: {state_path} is from a run with steps={st["steps"]} / another config')
+        model.load_state_dict(st['model'])
+        ema.load_state_dict(st['ema'])
+        opt.load_state_dict(st['opt'])
+        sched.load_state_dict(st['sched'])
+        scaler.load_state_dict(st['scaler'])
+        gen.set_state(st['gen'].to(gen.get_state().device))
+        torch.set_rng_state(st['cpu_rng'])
+        first_step = st['step']+1
+        print(json.dumps(dict(stage='resume', step=st['step'])), flush=True)
+
+    def save_state(step):
+        tmp = state_path.with_suffix('.tmp')
+        torch.save(dict(step=step, steps=args.steps, config=asdict(cfg), model=model.state_dict(),
+                        ema=ema.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(),
+                        scaler=scaler.state_dict(), gen=gen.get_state(), cpu_rng=torch.get_rng_state()), tmp)
+        tmp.replace(state_path)
+
     log = open(args.out/'train-log.jsonl', 'a')
     t0, running = time.time(), []
-    for step in range(1, args.steps+1):
+    for step in range(first_step, args.steps+1):
         z, actions, mask, extra = train.sample(gen, args.batch)
         with autocast(dtype):
             loss = model.loss(z, actions, mask, gen, extra)
         opt.zero_grad(set_to_none=True)
-        loss.backward()
+        scaler.scale(loss).backward()
+        scaler.unscale_(opt)
         grad = float(torch.nn.utils.clip_grad_norm_(model.parameters(), 1.))
-        opt.step()
+        scaler.step(opt)
+        scaler.update()
         sched.step()
         with torch.no_grad():
             ema_decay = min(args.ema, (1+step)/(10+step))
@@ -125,18 +158,23 @@ def main():
                 e.lerp_(m, 1-ema_decay)
         running.append((loss.item(), grad))
         if step % 100 == 0 or step == args.steps:
-            loss_avg, grad_avg = [sum(v)/len(v) for v in zip(*running)]
+            losses, grads = zip(*running)
+            finite = [g for g in grads if math.isfinite(g)]   # fp16: overflow steps are skipped by the scaler
+            loss_avg, grad_avg = sum(losses)/len(losses), (sum(finite)/len(finite) if finite else float('nan'))
             row = dict(step=step, loss=loss_avg, grad_norm=grad_avg, lr=sched.get_last_lr()[0],
                        steps_per_s=len(running)/(time.time()-t0))
+            if scaler.is_enabled():
+                row['loss_scale'] = scaler.get_scale()
             running, t0 = [], time.time()
             if step % args.eval_every == 0 or step == args.steps:
                 val_gen.manual_seed(1234)
-                row['eval'] = evaluate(ema, val, val_gen)
+                row['eval'] = evaluate(ema, val, val_gen, dtype)
                 print(json.dumps(row), flush=True)
             log.write(json.dumps(row)+'\n')
             log.flush()
         if step % args.save_every == 0 or step == args.steps:
             save_policy(args.out/f'step-{step:06d}.pt', ema, dict(info, step=step))
+            save_state(step)
     save_policy(args.out/'policy.pt', ema, dict(info, step=args.steps))
 
 

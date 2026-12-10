@@ -22,6 +22,7 @@ so they are available at test time through the same step(frame) interface):
              elapsed fraction of the 1,795-step episode.
 """
 from dataclasses import asdict, dataclass
+import copy
 import json
 import math
 from pathlib import Path
@@ -131,16 +132,26 @@ class LatentData:
             lengths = np.array([e['length'] for e in index['episodes']])
             self.state = torch.from_numpy(reconstruct_states(actions, starts, lengths, state)).to(device)
         del actions
-        first, limit, anchors = np.zeros(total, np.int64), np.zeros(total, np.int64), []
-        for e, n in zip(index['episodes'], episode_limits(index)):
+        self._episodes, self._limits = index['episodes'], episode_limits(index)
+        first, limit = np.zeros(total, np.int64), np.zeros(total, np.int64)
+        for e, n in zip(self._episodes, self._limits):
             s = e['start']
             first[s:s+e['length']] = s
             limit[s:s+e['length']] = s+n
-            if e['split'] == split and n > 0 and (max_sigma is None or (e['sigma'] or 0.) <= max_sigma):
-                anchors.append(np.arange(s, s+n))
         self.first = torch.from_numpy(first).to(device)
         self.limit = torch.from_numpy(limit).to(device)
-        self.anchors = torch.from_numpy(np.concatenate(anchors)).to(device)
+        self.anchors = self._anchors(split, max_sigma)
+
+    def _anchors(self, split, max_sigma):
+        anchors = [np.arange(e['start'], e['start']+n) for e, n in zip(self._episodes, self._limits)
+                   if e['split'] == split and n > 0 and (max_sigma is None or (e['sigma'] or 0.) <= max_sigma)]
+        return torch.from_numpy(np.concatenate(anchors)).to(self.device)
+
+    def split_view(self, split, max_sigma=None):
+        """The same data (shared, not copied) sampling from another split: e.g. val from the train loader."""
+        view = copy.copy(self)
+        view.anchors = self._anchors(split, max_sigma)
+        return view
 
     def normalize(self, z):
         return (z.float()-self.z_mean)/self.z_std
