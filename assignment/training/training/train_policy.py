@@ -69,13 +69,18 @@ def main():
     p.add_argument('--precision', choices=('auto', 'bf16', 'fp16', 'fp32'), default='auto',
                    help='auto: bf16 where native, else fp32; fp16 uses loss scaling (for T4-class GPUs)')
     p.add_argument('--resume', action='store_true', help='Continue from <out>/train-state.pt if it exists')
+    p.add_argument('--hand-constants', type=Path, default=None,
+                   help='JSON from hand_constants() (e.g. assets/hand_constants.json), so --state training '
+                        'needs no MuJoCo; default: build the hand environment and read them')
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(args.seed)
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
     dtype = dict(auto=amp_dtype(training=True), bf16=torch.bfloat16, fp16=torch.float16,
                  fp32=torch.float32)[args.precision]
-    consts = hand_constants() if args.state else None
+    consts = None
+    if args.state:
+        consts = json.loads(args.hand_constants.read_text()) if args.hand_constants else hand_constants()
     train = LatentData(args.cache, args.latents, 'train', args.context, args.horizon, device, args.max_sigma,
                        args.history, consts)
     val = train.split_view('val', args.max_sigma)   # same arrays, val anchors (no second copy in memory)

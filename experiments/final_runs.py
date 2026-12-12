@@ -223,6 +223,8 @@ def train_cmd(out, steps, max_sigma, save_every=5000):
            '--latents', str(LATENTS), '--out', str(out), '--context', '2', '--state',
            '--steps', str(steps), '--eval-every', '10000', '--save-every', str(save_every),
            '--precision', precision(), '--resume']
+    if (ROOT / 'assets' / 'hand_constants.json').exists():   # --state without needing MuJoCo
+        cmd += ['--hand-constants', str(ROOT / 'assets' / 'hand_constants.json')]
     if max_sigma is not None:
         cmd += ['--max-sigma', str(max_sigma)]
     return cmd
