@@ -1,5 +1,7 @@
 # Reproduce the planning results
 
+See the [35-scene compute curve and component ablation](../../results/compute-ablation-35/README.md) for the candidate-count and gradient-width sweep.
+
 See [the completed 900-episode comparisons and method description](../../results/benchmark-900/README.md) for the demo-trained release planner and adaptive gradients.
 
 Start with **plain c128**. It uses the frozen TA diffusion policy to propose 128

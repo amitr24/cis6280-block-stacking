@@ -1,0 +1,177 @@
+{
+  "manifest": "0c97bc8607851b668c98d0578783f8bd29621bb2b4fa8e2e594b0c7086c9e179",
+  "winner": "demo_c192_grad4",
+  "results": {
+    "ta": {
+      "episodes": 105,
+      "mean_peak_boxes": 1.2857142857142858,
+      "reached": {
+        "1": 80,
+        "2": 42,
+        "3": 12,
+        "4": 1
+      },
+      "progression_2_to_3": 0.2857142857142857,
+      "vs_ta": {
+        "paired_scenes": 35,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "agent_s": 52.01904761904762,
+        "baseline_agent_s": 52.01904761904762,
+        "ratio": 1.0
+      },
+      "prior": "ta",
+      "vs_prior": {
+        "paired_scenes": 35,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "agent_s": 52.01904761904762,
+        "baseline_agent_s": 52.01904761904762,
+        "ratio": 1.0
+      }
+    },
+    "alpha50": {
+      "episodes": 105,
+      "mean_peak_boxes": 1.3047619047619048,
+      "reached": {
+        "1": 85,
+        "2": 42,
+        "3": 9,
+        "4": 1
+      },
+      "progression_2_to_3": 0.21428571428571427,
+      "vs_ta": {
+        "paired_scenes": 35,
+        "delta": 0.019047619047619046,
+        "ci95": [
+          -0.14285714285714282,
+          0.17142857142857143
+        ],
+        "agent_s": 55.53142857142857,
+        "baseline_agent_s": 52.01904761904762,
+        "ratio": 1.0675210545587697
+      },
+      "prior": "ta",
+      "vs_prior": {
+        "paired_scenes": 35,
+        "delta": 0.019047619047619046,
+        "ci95": [
+          -0.14285714285714282,
+          0.17142857142857143
+        ],
+        "agent_s": 55.53142857142857,
+        "baseline_agent_s": 52.01904761904762,
+        "ratio": 1.0675210545587697
+      }
+    },
+    "candidate_count": {
+      "episodes": 105,
+      "mean_peak_boxes": 1.561904761904762,
+      "reached": {
+        "1": 92,
+        "2": 54,
+        "3": 14,
+        "4": 4
+      },
+      "progression_2_to_3": 0.25925925925925924,
+      "vs_ta": {
+        "paired_scenes": 35,
+        "delta": 0.2761904761904762,
+        "ci95": [
+          0.038095238095238106,
+          0.5333333333333332
+        ],
+        "agent_s": 107.35047619047619,
+        "baseline_agent_s": 52.01904761904762,
+        "ratio": 2.063676309044306
+      },
+      "prior": "alpha50",
+      "vs_prior": {
+        "paired_scenes": 35,
+        "delta": 0.2571428571428571,
+        "ci95": [
+          0.01904761904761906,
+          0.5047619047619047
+        ],
+        "agent_s": 107.35047619047619,
+        "baseline_agent_s": 55.53142857142857,
+        "ratio": 1.9331481100363586
+      }
+    },
+    "linear_probe": {
+      "episodes": 105,
+      "mean_peak_boxes": 1.561904761904762,
+      "reached": {
+        "1": 92,
+        "2": 53,
+        "3": 14,
+        "4": 5
+      },
+      "progression_2_to_3": 0.2641509433962264,
+      "vs_ta": {
+        "paired_scenes": 35,
+        "delta": 0.2761904761904762,
+        "ci95": [
+          0.03809523809523809,
+          0.5333333333333333
+        ],
+        "agent_s": 107.65714285714286,
+        "baseline_agent_s": 52.01904761904762,
+        "ratio": 2.069571585499817
+      },
+      "prior": "candidate_count",
+      "vs_prior": {
+        "paired_scenes": 35,
+        "delta": 0.0,
+        "ci95": [
+          -0.02857142857142857,
+          0.02857142857142857
+        ],
+        "agent_s": 107.65714285714286,
+        "baseline_agent_s": 107.35047619047619,
+        "ratio": 1.0028566865984139
+      }
+    },
+    "gradient": {
+      "episodes": 105,
+      "mean_peak_boxes": 1.8285714285714285,
+      "reached": {
+        "1": 94,
+        "2": 62,
+        "3": 31,
+        "4": 5
+      },
+      "progression_2_to_3": 0.5,
+      "vs_ta": {
+        "paired_scenes": 35,
+        "delta": 0.5428571428571428,
+        "ci95": [
+          0.22857142857142856,
+          0.8666666666666666
+        ],
+        "agent_s": 128.08761904761906,
+        "baseline_agent_s": 52.01904761904762,
+        "ratio": 2.462321493958257
+      },
+      "prior": "linear_probe",
+      "vs_prior": {
+        "paired_scenes": 35,
+        "delta": 0.26666666666666666,
+        "ci95": [
+          0.05714285714285711,
+          0.4669047619047585
+        ],
+        "agent_s": 128.08761904761906,
+        "baseline_agent_s": 107.65714285714286,
+        "ratio": 1.1897735314932767
+      }
+    }
+  },
+  "note": "Pre-rollout clipping is fixed across the four custom arms; the TA-to-alpha50 contrast also includes clipping."
+}
