@@ -1,5 +1,34 @@
 # CIS 6280 planner experiments — Claude / ChatGPT handoff
 
+## Focused hybrid follow-up (prepared locally; NOT launched)
+
+Completed sample75 CSV supplied by Amit: 75 scenes × seeds 0/2/3,
+225 episodes each. Baseline 1.3511, alpha50_c64 1.5600; paired gain
+0.2089, scene-bootstrap 95% interval [0.0622, 0.3600]. Mean agent_s
+51.488 versus 62.6671, ratio 1.2171. Target 2.00 remains unmet.
+
+Approved follow-up: baseline, alpha50_c64, alpha50_c128, sustain2_c64,
+lookahead_c64 on 12 unused scenes × three seeds (180 episodes total).
+Sustain uses half terminal distance and half best two-block mean distance;
+lookahead retains alpha50 and adds the existing bounded, temporally ordered
+next-goal reward at weight 0.25. All challengers clip before prediction,
+retain 16-block horizon, and execute one block. Scoring hybrids reuse one
+batched rollout. These are placement proxies, not physical success detectors.
+
+Launch from an isolated checkout at $B/plan3-hybrid-repo with:
+`sbatch experiments/nlpgpu/plan3/hybrid.sbatch`.
+The launcher audits recorded exposures, chooses unused reserved confirmation
+scenes, requires existing frozen goals, initializes an immutable manifest,
+gates eight workers on GPU smoke success, and schedules a report. It uses
+the existing `regrasp` phase solely for its 12-scene baseline/c64 control
+contract; none of these configurations activates regrasp. Output:
+`$B/runs/plan3-hybrid`. Do not run another scene selector concurrently.
+If fewer than 12 eligible scenes remain, stop rather than generate goals or
+silently reuse scenes. Rank against c64, inspect >=2/3/4 rates and paired CIs,
+and enforce <=3x baseline time. Confirm one winner on fresh scenes before
+claiming improvement. Local existing contract suite: 20 tests passed.
+SSH hostname resolution failed locally; no GPU run or new score is claimed.
+
 ## Objective
 
 **Latest target clarification from Amit: achieve 2.00 mean peak boxes on the
@@ -427,3 +456,348 @@ mean agent_s (61.85 s), up 0.125 over alpha50 with scene-bootstrap interval
 64 candidates on fresh scenes. They do not justify advancing context
 scoring. Neither result meets 2.00. The fresh validation selector also
 considers warm-start MPC once its screen finishes.
+
+## Research review and small selection screen (December 12; not submitted)
+
+Evidence: sample75 supports alpha50_c64 over baseline (+0.209 [0.062,0.360],
+1.217x compute), not a 2.00 score. Recovery tied; warm starts underperformed;
+short-context pessimism underperformed. Historical 2-to-3 progression and lost
+stacks suggest placement/repetition problems, without proving a causal diagnosis.
+State/readout approaches have additional distribution risk on predicted latents.
+Do not infer that grasp activity means a stable grasp or latent proximity means placement.
+
+Research sources and applicability (primary sources checked online):
+
+1. BID, ICLR 2025: https://bid-robot.github.io/static/BID_paper.pdf
+   Selects fresh candidates using backward coherence and forward contrast. Relevant
+   to changing grasp modes between decisions. Unlike our failed warm start, this
+   need not insert a stale action suffix. Full BID has its own likelihood/contrast
+   construction: the coherence test below is an adaptation, not a reproduction.
+2. WISE, November 2026 preprint: https://arxiv.org/html/2611.03585v1
+   Scores validity, regularity, inverse-dynamics consistency and progress in frozen
+   world-action models. Directly relevant warning: an attractive imagined future
+   need not be executed. Our policy and JEPA are separate, unlike its coupled WAM.
+   Full transfer requires an inverse model and task verifier we do not have; its
+   reported gains on RoboLab/LIBERO cannot be projected onto this task. Treat as
+   recent preprint evidence rather than established performance here.
+3. PETS, NeurIPS 2018: https://arxiv.org/abs/1805.12114
+   Propagates uncertainty through learned probabilistic ensembles. We have one
+   frozen model; alternate contexts or action-neighbor agreement are not ensembles
+   or calibrated epistemic uncertainty. Do not relabel our failed context test PETS.
+4. MOPO, NeurIPS 2020: https://arxiv.org/abs/2005.13239
+   Penalizes model uncertainty during offline policy optimization. Supports concern
+   about exploiting inaccurate predictions. Its training procedure and theoretical
+   bounds do not transfer to an arbitrary neighbor penalty in a frozen planner.
+5. MBPO, NeurIPS 2019: https://arxiv.org/abs/1906.08253
+   Uses short branched model rollouts for policy training to limit model bias.
+   Motivates measuring forecast errors by lead time; it does not prove short-horizon
+   goal scoring will stack better. Keep official horizon frozen; weighting existing
+   blocks is the permitted adaptation. One-step residual cannot identify errors in
+   unexecuted suffixes. Use released branching data for lead-time diagnostics.
+6. TD-MPC, ICML 2022: https://proceedings.mlr.press/v162/hansen22a.html
+   Combines short optimization with a learned terminal value. Promising longer-term
+   direction is a task-return verifier validated on held-out predicted futures.
+   This requires extra learning and rule/data checks; a current-frame readout is not
+   automatically valid on imagined latents. Do not spend deadline budget assuming it is.
+7. Diffusion Policy: https://arxiv.org/abs/2303.04137
+   Multimodal proposals and receding-horizon control motivate selecting a real
+   proposal rather than averaging distinct grasp modes. Longer execution intervals
+   previously failed here, so preserve one-block execution.
+8. MPPI: https://arxiv.org/abs/1509.01149
+   Efficient importance-sampled optimization is useful, but weighted action averages
+   can bridge incompatible grasp modes. Given prior CEM failures, prioritize selection
+   within the policy proposal pool before another unconstrained optimizer.
+9. ITPS: https://arxiv.org/abs/2411.16627
+   Inference-time steering biases sampling using human interactions. Relevant to
+   staying near supported behavior; its human guidance signal is unavailable here.
+10. DPPO: https://arxiv.org/abs/2409.00588
+   Fine-tunes diffusion policies with policy gradients. Incompatible with frozen-policy
+   work, despite relevance to training-track scores.
+11. ViTaL: https://arxiv.org/abs/2606.14981
+   Combines visual mode selection and tactile correction with learned multimodal
+   components. Extra tactile input/world-model training precludes direct adoption.
+
+Prepared additions, each isolates one idea on top of clipped alpha50_c64:
+- coherence_c64: choose a fresh candidate close to the shifted previous winning
+  prefix, only among near-best current primary scores; disable continuity on a
+  goal change. All 64 are freshly sampled; no suffix insertion or action averaging.
+- support_c64: among near-best scores, choose the candidate whose three nearest
+  action prefixes have the best average alpha score. Neighbor pool is all valid
+  proposals; self excluded. This is local score support, not probability or uncertainty.
+
+Near-best means score <= min + 0.10 * interquartile range of current valid scores.
+This prespecified guard limits abandoning task progress for smoothness/support;
+its threshold is a hypothesis. Both retain one batched rollout, same 16-block
+horizon, and single-block execution. Support adds quadratic prefix distances;
+measure official agent_s rather than assuming its overhead is free. Inputs are
+camera latents, policy proposals, and past decisions only. Existing defaults unchanged.
+
+Cluster instructions: copy updated source into isolated $B/plan3-selection-repo,
+then `sbatch experiments/nlpgpu/plan3/selection.sbatch`. Do not edit the active
+hybrid checkout. The new selection_tuning phase explicitly allows tuning reuse:
+first six scenes of the locked hybrid manifest, all three seeds, baseline/c64/
+coherence/support, 72 full episodes. Keep all exclusions in the manifest; this is
+not fresh confirmation. Source hashes freeze at init; GPU smoke gates eight workers;
+reports include paired comparisons with c64. Reruns use identical immutable output.
+Output $B/runs/plan3-selection. No claims of cluster compatibility until GPU smoke.
+
+All 23 CPU tests passed (existing 20 plus near-tie, reset fallback, primary-score
+band contracts). No new GPU scores. Local SSH still fails DNS. Claude must submit
+from its working cluster access. Preserve all 44 unused scenes for one locked
+finalist vs c64 and baseline. A six-scene lead is for triage, not significance:
+inspect each scene/seed, >=2/3/4, final-vs-peak, and timing; do not tune threshold
+on these outcomes then call the same sample validation. If hybrid wins, test one
+selection addition on that winning score separately before assuming additivity.
+
+Deferred higher-upside diagnostic: on released branching records compare goal
+score rankings with actual future latent distances by 1/4/8/16 blocks. A good
+candidate pool with poor ranking favors better scoring; no useful candidates
+favors proposal diversity. Physical placement oracle regret is unavailable without
+appropriate offline labels; do not equate latent oracle regret with stacking regret.
+
+Selection screen submitted successfully from isolated plan3-selection-repo.
+Cluster contract tests: 23 passed. Launcher 185264 initialized immutable manifest
+6b0de9e06d7ef967274f54676caa7968135b1b9778749aa92efeeaaa7d3bcf12.
+GPU smoke 185265 pending; worker array 185266 (eight workers) depends on smoke
+success; report 185267 depends on worker completion. Confirmed 72 episodes.
+Hybrid 185254 remained running at verification. Earlier SSH DNS failures were
+sandbox network restrictions; authorized elevated SSH works. No selection GPU
+score or smoke success claimed yet.
+
+## Linear grasp/placement probe pilot (submitted December 12)
+
+Amit explicitly authorized linear probing of frozen world-model features. Added
+linear_probe.py: affine ridge regression (fixed L2=100, standardized inputs) for
+holding and instantaneous stack count, using existing offline simulator-labelled
+development records only. Online planner receives camera latents and predicted
+latents only, with no simulator access. Excluded all 12 hybrid scenes from probe
+training/validation. Trained on 38 scenes, validated on 10 entire held-out scenes;
+kept validation scenes out of final fit. Recorded label hashes and checkpoint SHA.
+Real-frame holding precision .989, recall .946, count MAE .291, rounded accuracy
+.828. One-step prediction-to-next-label precision .979, recall .935, count MAE
+.290, accuracy .826. These frame-level descriptive scores have correlated samples;
+no multi-block predictive calibration or physical success guarantee is established.
+
+probe_c64 keeps c64 goal-index behavior and proposal pool. Among candidates within
+0.1 IQR of best alpha50 cost, it favors predicted count gain/preservation and
+holding progress. This is a linear score readout followed by a fixed nonlinear
+selection rule, not a linear policy. Unlike the prior MLP state planner, it does
+not redirect subgoals. Counts use last four predicted blocks; holding uses first
+eight. Deeper forecast reliability is unvalidated; this is explicitly exploratory.
+
+54 episodes: first six locked hybrid scenes × seeds 0/2/3 × baseline/c64/probe.
+These are reused tuning scenes; all 44 untouched scenes remain reserved. Sources
+in isolated plan3-probe-repo, output runs/plan3-probe, launcher probe.sbatch.
+linear_probe.pt is included in immutable source hashes. World model, TA policy,
+goals and official evaluator remain unchanged. All 24 local and cluster contract
+tests passed. Launcher submitted as 185269; GPU smoke and worker IDs pending at
+initial verification. No new stacking result claimed. Report uses complete paired
+scene triplets and includes c64 comparison; inspect distributions and same-GPU time.
+
+## Probe-guided gradient/denoising comparison (December 12)
+
+Latest completed hybrid: 12 scenes × three seeds. Baseline 1.1389, c64 1.3333,
+c128 1.6944, sustain2 1.1944, lookahead 1.2778. c128/baseline time 1.6631;
+c128 gain vs baseline +0.5556 [0.1111,1.0833]. Its CI versus c64 must be read
+from summary.json before interpreting that contrast. Small tuning sample only.
+Selection/probe studies had no completed reports at this check; workers running.
+
+Authorized refinement comparison implemented in probe_refine.py; frozen weights,
+original goals/task/horizon. Smooth primary cost = half terminal distance/gap plus
+half soft minimum distance/gap (temperature .1), minus .25 sustained count gain,
+plus .5 count loss, minus .1 empty-hand grasp progress, plus .1 grasp-loss penalty
+relaxed by predicted placement. Probes/terms use bounded outputs; clipping is piecewise
+differentiable. These weights are predeclared hypotheses, not tuned to pilot outcomes.
+Same smooth cost for anchor selection, gradients, and final ranking. Separate cost-only
+arm isolates objective changes from refinement. No subgoal logic changes.
+
+Refine top two of 64 every fourth decision using one RMS-normalized action gradient
+step .025, bounded per-coordinate .1 standardized action units and physical clipping.
+Differentiable FP32 rollout mirrors frozen JEPA context/action indexing; only action
+tensors require gradients. Combined arm adds two rectified-flow denoising steps from
+noise level .1 with correct policy extra conditioning. Keep raw policy candidates,
+gradient candidates and denoised candidates; roll out only new variants once and rank
+the final pool. Do not average distinct grasp modes. No weight optimization.
+
+Six already-used hybrid scenes, three seeds, six arms: baseline, c64, c128,
+probe_cost_c64, probe_grad_c64, probe_grad_denoise_c64 = 108 full episodes. This
+preserves untouched confirmation scenes. Isolated plan3-refine-repo, output
+runs/plan3-refine; existing probe checkpoint copied unchanged and hashed.
+Refinement latency guard disables further refinement when mean measured step time
+exceeds .28s. This guard reduces frequency but is not a hard full-episode timing
+proof. A same-scene 400-step GPU pilot for every arm blocks worker submission
+execution unless every ratio <=2.7x baseline. Final measured agent_s ratio must
+still be <=3; pilot ratios do not guarantee full-run eligibility. Slow methods
+must not be promoted. Compute gate saved to compute_gate.json.
+
+All 26 local and cluster CPU contracts passed, including finite objective gradients,
+stack-loss cost direction, original defaults and selection guards. Released-weight
+GPU correctness/latency checks pending; no new refinement performance claimed.
+Launcher 185283 submitted, pending at verification. Source changes made before
+manifest initialization, preserving previous running isolated checkouts.
+
+## Combined probe + continuity screen
+
+Amit requested a combined approach. Added probe_coherence_c64: same linear grasp/
+count probe and near-best alpha50 band as probe_c64, then continuity among near-best
+probe-utility scores. Previous-plan preference is disabled on goal change. All
+proposals are fresh; no action averaging or extra rollout. Neighbor support and
+gradient refinement are not activated in this arm: their independent results remain
+pending, so this isolates whether continuity adds to the probe alone.
+
+72 episodes, six reused hybrid scenes × three seeds × baseline/c64/probe-only/
+probe+continuity. Same frozen probe checkpoint and model assets, separate checkout
+plan3-combined-repo, output runs/plan3-combined; launcher combined.sbatch submitted
+as job 185289, pending initially. GPU smoke gates main workers. All 26 local/cluster
+contracts passed. Paired probe-only and c64 comparisons distinguish combination
+benefit; confirmation still requires untouched scenes and measured <=3x agent_s.
+Do not infer benefit from early one-to-three-scene partial means.
+
+## Reachable subgoal selection at c128
+
+Submitted the same 75 scenes and three seeds as the c128 refinement quarter run.
+There are 225 episodes each for baseline, plain c128, and reachable c128.
+The reachable planner retains normal goal advancement. It can advance one goal
+when the last two observations are within half the current squared latent goal
+gap and four finite rollouts predict two consecutive near-target blocks in the
+first eight. The next-goal distance threshold is the smaller of half the next
+squared gap and 75% of the current observed distance to that next goal. The
+planner reranks the same rollouts with alpha50 against the selected goal and
+logs `reachable_advances`. The distance rule is a reachability proxy.
+
+Launcher 185330 initialized 675 episodes in `runs/plan3-reachable128`. GPU smoke
+and 2.7x timing gate 185331, workers 185332, report 185333. Compare paired mean
+peak boxes against c128 and use the full-run A6000 `agent_s` ratio against baseline
+for the 3x cap. All 27 local and cluster CPU tests passed. GPU results pending.
+
+## c128 stall review
+
+Reviewed all 26 of 36 completed hybrid c128 episodes that peaked at one or two
+boxes, 13 per group. The final subgoal was active for at least 80 decisions in
+17/26 (9/13 at one box and 8/13 at two); 13 of those 17 retained their peak to
+episode end. Seven ended below peak and one registered a ground fall. Median
+remaining steps after reaching peak were 1,458 and 1,024 for the two groups.
+The terminal reference image corresponded to a demonstration stack one above
+actual episode peak in 12/26, and 9/26 aimed beyond their actual peak for at
+least half the remaining episode. These are observational and can overlap;
+they do not establish whether the hand acquired, carried or released the box.
+
+Queued GPU replay array 185334 against original plan3-hybrid manifest and frozen
+artifacts. `diagnostics/c128_stalls.py` instruments evaluator-side contacts and
+records post-peak attempts, lifts, releases, collapse and placed counts.
+Accept a replay as attribution evidence only when placement times, totals and
+the complete goal-index trace match the original. Raw traces in runs/plan3-c128-stalls.
+The next proposed ablation is c128 with an observed-phase fallback that steps back
+one supplied goal only after a persistent stall and confident empty-hand evidence.
+If contact traces instead show poor releases after normal lifts, prioritize a
+near-term release/stack-preservation veto among close-scoring c128 candidates.
+
+Archived post-peak labels support a different fix for each placement transition.
+Plain c64, one-box peaks (16): 13 had later contact, five had any later hold,
+and four held for at least three consecutive sampled blocks. Plain c64,
+two-box peaks (three): all three held another box and two sustained the hold
+for three or more blocks. These are c64 archive findings, not c128 replay results.
+A four-consecutive-frame empty-hand trigger (holding readout below .2) flagged
+1,253 overlapping post-peak windows in six held-out label scenes, two of which
+contained a true holding frame. It is a useful inhibition signal, not a stall
+classifier by itself. Keep elapsed goal dwell, lack of progress, and incompatible
+reference phase as separate prerequisites; stop the retry once a grasp is detected.
+Prior fixed regrasp variants gained .125 over c64 on 16 selected stalls each;
+full-time state-based goal selection fell .083 below c64 on 36 held-out episodes.
+Use a temporary grasp-aware retry on stalled episodes only, and a separate
+near-term release/stack-preservation branch if the c128 contact traces support it.
+
+## Two c128 stall fixes submitted
+
+The four-arm comparison reuses the exact 75-scene quarter draw and seeds 0/2/3
+for baseline, plain c128, grasp_retry_c128 and preservation_c128. The frozen
+linear probe is hashed in the run manifest. Both arms reuse the original c128
+rollout batch. Grasp retry requires 48 stalled decisions, four empty-hand
+readings and a stable nonzero count, plus a contradictory supplied reference.
+It tries a nearby earlier empty-hand reference with the same estimated stack for
+at most 32 decisions, resumes on three holding readings, and applies a cooldown.
+Preservation adjusts alpha50 by at most 0.1 of the primary score IQR, based on
+predicted short-term stack loss and sustained count gain after release. It
+activates only after four observations agree on a nonzero rounded count.
+
+All 30 CPU tests passed locally and on cluster. Manifest initialized 900 episodes
+in runs/plan3-stallfix128. Launcher 185353, timing pilot 185354 (2.7x gate),
+workers 185355, report 185356. Report paired mean and interval versus c128 and
+conditional 1-to-2 and 2-to-3 progression, peak loss, triggers, and agent_s.
+The first two c128 replay shards failed on a relative import. The import was
+fixed and cluster module invocation verified. Resubmitted shards 0-1 as 185357;
+185334 shards 2-7 use the corrected script. No performance result claimed yet.
+
+The complete c128 replay analysis matched 26/26 original trajectories. The
+furthest post-peak label was failed release in 14 episodes (10 outside the goal
+zone, four inside). Five episodes had a recorded grasp attempt but no lift and
+five had no new recorded grasp attempt. One lifted without a labeled failed
+release, and one replaced a box without exceeding the prior peak. The replay
+found debounced collapse in two episodes. These counts favor diagnosing carry
+and delivery into the goal zone before broadly increasing grasp retries. Zone
+and contact labels are evaluator-only and do not feed an online planner.
+
+## Final reachable-subgoal result and c128 alpha50 refinement
+
+All 675 episodes completed. On 75 matched scenes and three seeds the baseline
+scored 1.333 at 1.00x, plain c128 1.760 at 1.666x, and reachable c128 1.751 at
+1.670x. Reachable minus plain was -0.0089 with scene bootstrap interval
+[-0.1067, +0.0844]. Use plain c128 as the refinement control. Plain c128 was
++0.4267 against baseline [0.2667, 0.5822]. It needs 54 additional peak boxes
+across these 225 episodes to reach a 2.00 mean.
+
+Fixed the initialization error from the older c128 refinement run: base-agent
+construction calls reset before candidates is assigned. Regression tests now
+instantiate the real refinement class with mock weights and exercise the first
+refinement decision in all three alpha50 modes. New comparison retains the
+alpha50 cost and 128 original proposals in each variant. Two elite proposals
+are refined every fourth decision subject to the existing latency guard.
+Gradient updates edit only the first four blocks. Denoising takes two policy
+steps. Each trial is clamped to the trust region and reranked after rollout.
+
+Submitted launcher 185485 for 120 episodes: eight fixed-seed sampled scenes
+from the completed 75-scene set, excluding the eight stall-fix screen scenes,
+three seeds and five arms (baseline, c128, denoise, grad, grad+denoise).
+2.7x smoke gate before the eight workers. Isolated plan3-alpha-refine-repo,
+output runs/plan3-alpha-refine, launcher alpha_refine.sbatch. All 31 local and
+23 selected cluster tests passed. GPU results pending at submission.
+
+## Conditional gradient follow-up on 75 scenes
+
+Job 185515 is queued behind the alpha refinement report 185488. It launches
+only if plain c128 and gradient c128 have complete matched results across the
+eight screen scenes, the gradient paired mean is positive, and measured
+screen compute is within 3x. The timing pilot also must have passed. The
+follow-up uses the exact 75 scenes and seeds 0, 2 and 3 from reachable128.
+The comparison has 225 episodes each for baseline, plain c128, and gradient
+c128. It uses the same frozen assets and gradient preset. These 75 scenes
+include the eight screening scenes. The remaining 67 give a subset without
+screen overlap. Follow-up output is runs/plan3-alpha-grad75.
+
+## Placement refinement and overnight TA evaluation (December 12)
+
+Submitted 120-episode matched tuning screen on eight fixed-seed scenes drawn
+from the prior quarter sample, excluding both earlier eight-scene screens.
+Controls baseline, plain c128, and gradient c128. Challenger release c128
+applies bounded reranking while holding a box, penalizing a forecast loss of
+hold before predicted readiness and rewarding sustained count gain after release.
+The readiness ridge head uses archived, offline hand proximity and held height
+as a proxy. On 664 held-out observed frames recall/specificity were .958/.850;
+one-step forecast .941/.857. This validates the proxy, not realized placements.
+Challenger adaptive c128 keeps the original step each fourth decision and adds
+one trust-bounded step while carrying if the elite pool does not consistently
+predict a stable release. Original candidates and first-step proposals remain.
+
+31 local contracts passed. Launcher 185535 initialized manifest
+491fb18daefe0494194f0dee1dead15299b7537ec0424bd132f59f0cb3c29003.
+Timing pilot 185536, workers 185537, report 185538, overnight selector 185539.
+Overnight selection promotes an eligible addition only if it beats both c128
+controls in the screen. Otherwise it uses completed 75-scene gradient evidence
+if available, then the prior complete gradient screen, with plain c128 fallback.
+One selected planner and official baseline each get 900 episodes on exact
+300 validation scenes and seeds 0/2/3. Work is resumable across 12 A6000 workers.
+TA evaluate.py is byte-identical to the earlier frozen checkout. The adapter
+only dispatches the custom planner and calls original run_episode, and exports
+per-seed TA summarize reports in runs/plan3-overnight/ta_eval when complete.
+This is the full published development protocol. Score and measured timing are
+pending. The 75-scene gradient comparison stays separate and is already running.

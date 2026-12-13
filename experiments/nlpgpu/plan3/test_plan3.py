@@ -12,6 +12,7 @@ import torch
 from .agent import ScoringAgent, trajectory_cost, neighbor_cost, lookahead_reward
 from . import run as R
 from .configs import CONFIGS
+from .state_agent import StateAgent
 from assignment.training.planning.agent import GoalPlanningAgent
 
 
@@ -74,6 +75,24 @@ class Tests(unittest.TestCase):
         a = cls(self.checkpoint, 'cpu', **kw)
         a.reset(self.goals, self.frame, 17)
         return a
+
+    def test_alpha_refinement_constructor_and_first_decision(self):
+        from .probe_refine import RefineAgent
+
+        probe = self.root / 'probe.pt'
+        torch.save(dict(mean=torch.zeros(3), std=torch.ones(3),
+                        weight=torch.zeros(3, 2), bias=torch.zeros(2)), probe)
+        for mode, expected_candidates in (('alpha_denoise', 130), ('alpha_grad', 130),
+                                         ('alpha_grad_denoise', 132)):
+            with self.subTest(mode=mode):
+                planner = self.agent(RefineAgent, candidates=128, mode='alpha', clip=True,
+                                     probe=str(probe), refinement=mode)
+                self.assertIsNot(planner.denoise_rng, planner.generator)
+                planner.policy.forward = lambda z, a, t, extra: torch.zeros_like(a)
+                planner.differentiable_rollout = lambda a: a[..., :3]
+                self.assertEqual(planner.step(self.frame).shape, (5, 25))
+                self.assertEqual(planner.diagnostics['candidates_scored'], expected_candidates)
+                self.assertEqual(planner.diagnostics['refinement_events'], 1)
 
     def test_exact_official_actions_and_single_rollout(self):
         baseline, test = self.agent(GoalPlanningAgent), self.agent()
@@ -145,8 +164,139 @@ class Tests(unittest.TestCase):
         self.assertEqual(corrected.goal_index(torch.zeros(3)), 1)
         self.assertEqual(legacy.goal_index(torch.zeros(3)), 2)
 
+    def regrasp_agent(self, **kw):
+        a = self.agent(regrasp=3, patience=4, **kw)
+        a.goals = torch.arange(8).float()[:, None].expand(8, 3)*10
+        a.gap = torch.ones(8)
+        a.index = a.furthest = 5
+        return a
+
+    def test_regrasp_steps_back_then_resumes(self):
+        a, far = self.regrasp_agent(), torch.full((3,), 1000.)
+        seen = [a.goal_index(far) for _ in range(12)]
+        # Stall at 5 -> back 3; the earlier subgoal stalls too -> resume at 5 -> back again.
+        self.assertEqual(seen, [5]*3+[2]*4+[5]*4+[2])
+        self.assertEqual(a.diagnostics['regrasp_events'], 2)
+        # Reaching an earlier subgoal advances normally, one at a time, and restarts the count.
+        self.assertEqual(a.goal_index(a.goals[2]), 3)
+        self.assertEqual((a.dwell, a.furthest), (0, 5))
+        a.index = 1
+        a.regrasp, a.furthest, a.dwell = 3, 1, 3
+        self.assertEqual(a.goal_index(far), 0)
+
+    def test_regrasp_skip_alternates_and_respects_last_goal(self):
+        a, far = self.regrasp_agent(regrasp_skip=True), torch.full((3,), 1000.)
+        seen = [a.goal_index(far) for _ in range(16)]
+        self.assertEqual(seen, [5]*3+[2]*4+[5]*4+[6]*4+[3])
+        self.assertEqual((a.furthest, a.diagnostics['regrasp_skips']), (6, 1))
+        a.index = a.furthest = 7
+        a.retries, a.dwell = 1, 3
+        self.assertEqual(a.goal_index(far), 4)
+
+    def test_regrasp_matches_control_until_first_stall(self):
+        config = dict(mode='alpha', clip=True)
+        control, test = self.agent(**config), self.agent(regrasp=3, patience=6, **config)
+        for a in (control, test):
+            a.gap = torch.zeros(2)  # never advance: guarantees a stall
+            a.index = a.furthest = 1
+        for t in range(5):
+            np.testing.assert_array_equal(control.step(self.frame+t), test.step(self.frame+t))
+        control.step(self.frame)
+        test.step(self.frame)
+        self.assertEqual((control.goal_trace[-1], test.goal_trace[-1]), (1, 0))
+        test.reset(self.goals, self.frame, 17)
+        self.assertEqual((test.goal_trace, test.dwell, test.furthest, test.retries), ([], 0, 0, 0))
+
+    def state_agent(self, live, future=None, **kw):
+        """live() and future(pred) return readouts; goals are two box cycles of three images."""
+        goal = dict(count=torch.tensor([0., 0., 0., 1., 1., 1.]), holding=torch.tensor([0., 1., 1., 0., 0., 1.]),
+                    box_dist_cm=torch.tensor([5., 4., 4., 40., 6., 4.]))
+        def readout(z):
+            if z.ndim == 3:
+                return future(z)
+            return goal if z.ndim == 2 else {k: torch.tensor(float(v)) for k, v in live().items()}
+        with patch('experiments.nlpgpu.plan3.state_agent.load', return_value=readout):
+            a = StateAgent(self.checkpoint, 'cpu', mode='alpha', clip=True, readout='x', **kw)
+        a.reset(np.stack([self.frame+k for k in range(6)]), self.frame, 17)
+        a.gap = torch.zeros(6)
+        return a
+
+    def test_state_picks_goal_from_grasp_and_count(self):
+        now = dict(count=0, holding=0, box_dist_cm=30)
+        a, z = self.state_agent(lambda: now, nudged=4), torch.zeros(3)
+        self.assertEqual(a.goal_index(z), 0)          # empty and far: approach image
+        now.update(box_dist_cm=5)
+        self.assertEqual(a.goal_index(z), 1)          # at the box: grasp image
+        now.update(holding=1)
+        for _ in range(3):
+            a.goal_index(z)
+        self.assertEqual(a.index, 1)
+        now.update(holding=0, box_dist_cm=30)         # dropped it: back to approach at once
+        a.goal_index(z)
+        self.assertEqual(a.goal_index(z), 0)
+        now.update(count=1)                           # placed: next box, skipping the retreat image
+        seen = [a.goal_index(z) for _ in range(4)]
+        self.assertEqual((seen[-1], a.boxes), (4, 1))
+        now.update(count=0)
+        self.assertEqual([a.goal_index(z) for _ in range(3)], [4]*3)  # brief misread is ignored
+        for _ in range(9):
+            a.goal_index(z)
+        self.assertEqual((a.boxes, a.index), (0, 0))  # a lasting drop is accepted
+
+    def test_value_score_prefers_reaching_holding_and_keeping_stack(self):
+        base = dict(count=torch.ones(4, 16), holding=torch.zeros(4, 16), box_dist_cm=torch.full((4, 16), 30.))
+        base['box_dist_cm'][1, 8] = 4.                # reaches a box
+        base['box_dist_cm'][2, 8], base['holding'][2, 8:] = 4., 1.  # and holds it
+        base['box_dist_cm'][3, 8], base['count'][3, 8:] = 4., 0.    # reaches it but topples the stack
+        a = self.state_agent(lambda: {}, lambda p: base, state='value', nudged=4)
+        a.boxes, a.holding = 1, False
+        s = a.adjust_score(torch.zeros(4), torch.zeros(4, 16, 3))
+        self.assertEqual(s.argsort()[:2].tolist(), [2, 1])
+        a.holding = True
+        base['holding'][:] = 1.
+        base['holding'][1, 8:] = 0.                   # drops the box
+        base['holding'][2, 8:], base['count'][2, 8:] = 0., 2.  # releases it onto the stack
+        s = a.adjust_score(torch.zeros(4), torch.zeros(4, 16, 3))
+        self.assertEqual(int(s.argmin()), 2)
+        self.assertGreater(float(s[1]), float(s[0]))
+
+    def test_hybrid_nudges_only_when_stuck_and_only_the_wrist(self):
+        now = dict(count=0, holding=0, box_dist_cm=30)
+        a = self.state_agent(lambda: now, state='hybrid', stuck=3, nudged=4)
+        mean, std = torch.full((125,), .1), torch.full((125,), 2.)
+        x = torch.zeros(16, 16, 125)
+        for expected in (False, False, True):
+            a.goal_index(torch.zeros(3))
+            y = a.adjust_candidates(x, mean, std)
+            self.assertEqual(bool((y != x).any()), expected)
+        self.assertTrue(torch.equal(y[:12], x[:12]))
+        changed = (y[12:] != x[12:]).reshape(4, 16, 5, 25).any(0).any(0).any(0)
+        self.assertEqual(changed.nonzero()[:, 0].tolist(), [0, 1, 2])
+        self.assertLessEqual(float((y*std+mean).abs().max()), 1.000001)
+
+    def test_guard_is_the_plain_planner_until_stuck(self):
+        now = dict(count=0, holding=0, box_dist_cm=30)
+        flat = lambda p: dict(count=torch.zeros(p.shape[:2]), holding=torch.zeros(p.shape[:2]),
+                              box_dist_cm=30-p[..., 0])
+        guard = self.state_agent(lambda: now, flat, state='guard', stuck=4, nudged=4)
+        plain = self.agent(mode='alpha', clip=True)
+        plain.reset(np.stack([self.frame+k for k in range(6)]), self.frame, 17)
+        for a in (guard, plain):
+            a.gap = torch.zeros(6)
+            a.index = 2
+        for t in range(3):
+            np.testing.assert_array_equal(guard.step(self.frame+t), plain.step(self.frame+t))
+        self.assertEqual((guard.index, guard.diagnostics['rescue_decisions']), (2, 0))
+        guard.step(self.frame)
+        self.assertEqual((guard.index, guard.diagnostics['rescue_decisions']), (0, 1))  # back to approach
+        now.update(box_dist_cm=5)
+        guard.step(self.frame)
+        self.assertFalse(guard.rescuing())
+
     def test_all_presets_smoke(self):
         for name, config in CONFIGS.items():
+            if 'state' in config or 'probe' in config:
+                continue  # needs the 192-d readout; covered by the state tests
             a = self.agent(**config)
             for _ in range(2):
                 b = a.step(self.frame)

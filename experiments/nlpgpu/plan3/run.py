@@ -48,7 +48,7 @@ def atomic(path, obj):
 
 def source_hashes():
     paths = (list((ROOT/'assignment').rglob('*.py'))+list(Path(__file__).parent.glob('*.py'))
-             +list(Path(__file__).parent.glob('*.sbatch'))+[ROOT/'experiments/nlpgpu/gpu_probe.py'])
+             +list(Path(__file__).parent.glob('*.sbatch'))+list(Path(__file__).parent.glob('linear_probe.pt'))+list(Path(__file__).parent.glob('release_probe.pt'))+[ROOT/'experiments/nlpgpu/gpu_probe.py'])
     return {str(p.relative_to(ROOT)): digest(p) for p in sorted(paths)}
 
 
@@ -61,9 +61,12 @@ def integers(path):
 
 def initialize(a):
     scenes = integers(a.scenes)
-    required = dict(screen=20, confirm=50, scaling=50, recovery=8, recovery_budget=8, research=12, benchmark_sample=75, final=300)[a.phase]
-    if len(scenes) != required:
-        raise ValueError(f'{a.phase} requires exactly {required} scenes')
+    required = dict(screen=20, confirm=50, scaling=50, recovery=8, recovery_budget=8, research=12, selection_tuning=6, refinement=6, alpha_refinement=8, overnight=300, reachable=75, stall_fixes=75, regrasp=12, state_dev=27, state_test=12, benchmark_sample=75, final=300)[a.phase]
+    scene_counts = (6, 12, 75) if a.phase == 'refinement' else (required,)
+    if a.phase in ('stall_fixes', 'alpha_refinement'):
+        scene_counts = (8, 75)
+    if len(scenes) not in scene_counts:
+        raise ValueError(f'{a.phase} requires a scene count in {scene_counts}')
     from assignment.training.data.signals import scene_split
     if any(scene_split(s) != 'val' for s in scenes):
         raise ValueError('all scenes must belong to val split')
@@ -77,12 +80,12 @@ def initialize(a):
         if any(int(g['sub_count'][rows[s]]) < 1 for s in scenes):
             raise ValueError('empty scene goals')
     exclusions = integers(a.used_scenes) if a.used_scenes else []
-    if a.phase in ('screen', 'confirm', 'recovery', 'research', 'benchmark_sample'):
+    if a.phase in ('screen', 'confirm', 'recovery', 'research', 'regrasp', 'state_test', 'benchmark_sample'):
         if a.used_scenes is None:
             raise ValueError('fresh stages require --used-scenes complete prior exposure inventory')
         if set(scenes) & set(exclusions):
             raise ValueError('fresh stage overlaps prior exposure inventory')
-    if a.phase == 'final':
+    if a.phase in ('final', 'overnight'):
         official, seed = [], 100000
         while len(official) < 300:
             if scene_split(seed) == 'val':
@@ -119,6 +122,16 @@ def initialize(a):
     configs = {n: catalog[n] for n in names}
     recovery_lineage = a.phase in ('recovery', 'research') or (parent and parent['phase'] in ('recovery', 'recovery_budget'))
     controls = ('baseline', 'alpha50_legacy') if recovery_lineage else CONTROLS
+    if a.phase in ('regrasp', 'state_test', 'selection_tuning', 'refinement'):
+        controls = ('baseline', 'alpha50_c64')
+    if a.phase in ('reachable', 'stall_fixes', 'alpha_refinement'):
+        controls = ('baseline', 'alpha50_c128')
+    if a.phase == 'overnight':
+        if len(names) != 2:
+            raise ValueError('overnight validation uses baseline and one selected planner')
+        controls = ('baseline',)
+    if a.phase == 'state_dev':
+        controls = ()  # reuses the recorded controls from the 75-scene sample
     if a.phase == 'recovery_budget':
         if names not in (['alpha50_recovery48'], ['alpha50_c64', 'alpha50_context']):
             raise ValueError('evaluate a predeclared paired budget ablation')
@@ -194,6 +207,10 @@ def setup(m):
     from assignment.training.planning import evaluate as E
     from assignment.training.planning.agent import GoalPlanningAgent
     from .agent import ScoringAgent
+    from .state_agent import StateAgent
+    from .linear_probe import ProbeAgent
+    from .probe_refine import RefineAgent
+    from .stall_fix import StallFixAgent
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     torch.backends.cudnn.benchmark = False
@@ -204,7 +221,11 @@ def setup(m):
         k = identity([checkpoint, world_model, config])
         if k not in E._worker:
             E._worker.clear()
-            agent_cls = GoalPlanningAgent if config == CONFIGS['baseline'] else ScoringAgent
+            agent_cls = (GoalPlanningAgent if config == CONFIGS['baseline'] else
+                         RefineAgent if 'refinement' in config else
+                         StallFixAgent if 'stall_fix' in config else
+                         ProbeAgent if 'probe' in config else
+                         StateAgent if 'state' in config else ScoringAgent)
             E._worker[k] = agent_cls(checkpoint, 'cuda', world_model=world_model, **config)
         return E._worker[k]
     E.make_agent = make_agent
@@ -223,7 +244,9 @@ def execute(E, m, job, smoke=False):
                         scene, task, 128, None, f['goals']['path'], seed))
     agent = next(iter(E._worker.values()))
     return dict(manifest=m['id'], name=name, scene=scene, seed=seed, episode=ep,
-                diagnostics=getattr(agent, 'diagnostics', {}), skips=getattr(agent, 'stalls', 0))
+                diagnostics=getattr(agent, 'diagnostics', {}), skips=getattr(agent, 'stalls', 0),
+                goal_trace=list(getattr(agent, 'goal_trace', [])),
+                state_trace=list(getattr(agent, 'state_trace', [])))
 
 
 def valid_record(path, m, job):
@@ -252,7 +275,7 @@ def work(a):
 
 def run_pending(E, m, out, shard, hardware):
     """Separately testable persistent execution loop; failures never count as completed work."""
-    if m.get('phase') in ('research', 'benchmark_sample'):
+    if m.get('phase') in ('research', 'refinement', 'alpha_refinement', 'overnight', 'reachable', 'stall_fixes', 'selection_tuning', 'regrasp', 'state_dev', 'state_test', 'benchmark_sample'):
         import fcntl
         from contextlib import ExitStack
         (out/'claims').mkdir(exist_ok=True)
@@ -299,10 +322,18 @@ def smoke(a):
     atomic(a.out/'gpu_parity.json', check(m))
     for name in m['configs']:
         # Full baseline/alpha episodes verify task end and metric path; others are compatibility pilots.
-        short = name not in ('baseline', 'alpha50')
+        short = m['phase'] in ('refinement', 'alpha_refinement', 'reachable', 'stall_fixes') or name not in ('baseline', 'alpha50')
         r = execute(E, m, (name, m['smoke_scene'], 0), smoke=short)
         atomic(a.out/'smoke'/(name+'.json'), dict(r, hardware=hardware))
         print('smoke', name, r['episode']['agent_s'], flush=True)
+    if m['phase'] in ('refinement', 'alpha_refinement', 'reachable', 'stall_fixes'):
+        rows = {n: json.loads((a.out/'smoke'/(n+'.json')).read_text()) for n in m['configs']}
+        baseline = rows['baseline']['episode']['agent_s']
+        ratios = {n: r['episode']['agent_s']/baseline for n,r in rows.items()}
+        atomic(a.out/'compute_gate.json', dict(ratios=ratios, limit=2.7, pilot_steps=400))
+        if max(ratios.values()) > 2.7:
+            raise RuntimeError('refinement smoke exceeded 2.7x safety gate; workers blocked')
+
 
 
 def comparison(data, control):
@@ -336,7 +367,7 @@ def summarize(m, rows):
                                       no_grasp=sum(e['grasp_steps'] == 0 for e in episodes),
                                       ground_fall=sum(e['ground_falls'] > 0 for e in episodes),
                                       final_below_peak=sum(e['final_count'] < e['max_placed'] for e in episodes)),
-                        comparisons={c: comparison(d, rows.get(c, rows.get(c+'_c16', {}))) for c in CONTROLS}))
+                        comparisons={c: comparison(d, rows.get(c, rows.get(c+'_c16', {}))) for c in CONTROLS+('alpha50_c64',)+(('alpha50_c128',) if 'alpha50_c128' in rows else ())}))
     return out
 
 
@@ -368,6 +399,16 @@ def report(a):
             ci = c.pop('ci95', [None, None])
             writer.writerow(dict({k: r[k] for k in ('name', 'n', 'expected', 'mean')}, **c, lo=ci[0], hi=ci[1]))
     print(json.dumps(summary, indent=2))
+    if m['phase'] == 'overnight' and all(row['n'] == row['expected'] for row in summary):
+        from assignment.training.planning import evaluate as official
+        for name, episodes in rows.items():
+            for seed in SEEDS:
+                records = [episodes[scene, seed] for scene in m['scenes']]
+                metrics = official.summarize(records, m['task']['target_count'])
+                metrics['mean_max_placed'] = float(np.mean([r['max_placed'] for r in records]))
+                atomic(a.out/'ta_eval'/f'{name}.seed{seed}.json', dict(
+                    sample_seed=seed, config=m['configs'][name], split='val', task=m['task'],
+                    summary=metrics, episodes=records, manifest=m['id']))
     if a.command == 'promote':
         if m['phase'] != 'screen' or any(r['n'] != r['expected'] for r in summary):
             raise ValueError('promotion requires a COMPLETE screen, with no failed/missing pairs')
@@ -385,7 +426,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='command', required=True)
     init = sub.add_parser('init')
-    init.add_argument('--phase', choices=('screen', 'confirm', 'scaling', 'recovery', 'recovery_budget', 'research', 'benchmark_sample', 'final'), required=True)
+    init.add_argument('--phase', choices=('screen', 'confirm', 'scaling', 'recovery', 'recovery_budget', 'research', 'refinement', 'alpha_refinement', 'overnight', 'reachable', 'stall_fixes', 'selection_tuning', 'regrasp', 'state_dev', 'state_test', 'benchmark_sample', 'final'), required=True)
     for arg in ('policy', 'world-model', 'goals', 'scenes'):
         init.add_argument('--'+arg, type=Path, required=True)
     init.add_argument('--used-scenes', type=Path)

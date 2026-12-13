@@ -42,10 +42,50 @@ def lookahead_reward(d, next_dist, current_gap, next_scale):
     return (gate*progress[:, 1:]).max(1).values
 
 
+def supported_selection(score, actions, previous=None, mode='', fraction=.1):
+    """Choose a near-best existing proposal; never average distinct grasp modes.
+
+    Eligibility is within 10% of the population interquartile score range of
+    the best score. Continuity compares the first four blocks to the shifted
+    prior plan; support uses three nearest prefixes from the full valid pool.
+    Neither measure is a calibrated uncertainty estimate or full BID.
+    """
+    if mode not in ('coherence', 'support'):
+        raise ValueError(mode)
+    spread = torch.quantile(score.float(), .75)-torch.quantile(score.float(), .25)
+    eligible = score <= score.min()+fraction*spread
+    if mode == 'coherence':
+        if previous is None:
+            return int(score.argmin())
+        secondary = (actions[:, :4]-previous[None, 1:5]).square().mean((1, 2))
+    else:
+        secondary = neighbor_cost(score, actions, weight=1.)
+    secondary = secondary.masked_fill(~eligible, float('inf'))
+    return int(secondary.argmin())
+
+
+def reachable_next_goal(observations, predictions, current_goal, next_goal, current_gap, next_gap):
+    """Require two nearby observations and four plans reaching the next goal early."""
+    if len(observations) < 2:
+        return False
+    observed = torch.stack(observations[-2:])
+    current_distance = (observed - current_goal).square().sum(-1)
+    if not bool((current_distance <= .5 * current_gap).all()):
+        return False
+    next_distance = (observed[-1] - next_goal).square().sum()
+    threshold = torch.minimum(.5 * next_gap, .75 * next_distance)
+    close = (predictions[:, :8] - next_goal).square().sum(-1) <= threshold
+    sustained = (close[:, :-1] & close[:, 1:]).any(dim=1)
+    valid = torch.isfinite(predictions).all(dim=(1, 2))
+    return bool((sustained & valid).sum() >= 4)
+
+
 class ScoringAgent(GoalPlanningAgent):
     def __init__(self, *a, mode='terminal', sustain=2, skip=0, clip=False, legacy_skip=False,
                  lookahead=0., consensus=0., context_risk=0., recover=False,
-                 recovery_candidates=None, warm_start=False, **kw):
+                 recovery_candidates=None, warm_start=False, regrasp=0, patience=40,
+                 regrasp_skip=False, selection='', reachable=False, **kw):
+        self.reachable = reachable
         super().__init__(*a, **kw)
         if self.generate != 16 or self.execute != 1 or self.candidates < 2:
             raise ValueError('round 3 freezes generate=16, execute=1 and requires >=2 candidates')
@@ -56,6 +96,14 @@ class ScoringAgent(GoalPlanningAgent):
         self.lookahead, self.consensus, self.context_risk = lookahead, consensus, context_risk
         self.recover = recover
         self.warm_start = warm_start
+        if selection not in ('', 'coherence', 'support') or (selection and (warm_start or consensus)):
+            raise ValueError('selection must be isolated from warm starts and consensus')
+        self.selection = selection
+        if reachable and (skip or regrasp or recover or lookahead or context_risk):
+            raise ValueError('reachable goal selection requires an isolated goal policy')
+        if regrasp < 0 or patience < 1 or (regrasp and (skip or recover)) or (regrasp_skip and not regrasp):
+            raise ValueError('regrasp steps back on a stall and replaces skip/recover')
+        self.regrasp, self.patience, self.regrasp_skip = regrasp, patience, regrasp_skip
         if recovery_candidates is not None and (not recover or recovery_candidates < self.candidates):
             raise ValueError('recovery candidates require recovery and cannot reduce the pool')
         self.recovery_candidates = recovery_candidates or self.candidates
@@ -65,6 +113,8 @@ class ScoringAgent(GoalPlanningAgent):
     def reset(self, *a, **kw):
         super().reset(*a, **kw)
         self.since = self.stalls = 0
+        self.dwell = self.furthest = self.retries = 0
+        self.goal_trace = []
         self.pending = None
         self.previous_plan = None
         self.progress_reference = None
@@ -75,7 +125,10 @@ class ScoringAgent(GoalPlanningAgent):
                                 proposed_saturated_elements=0, proposed_elements=0,
                                 residual_n=0, residual_sum=0., discrepancy_n=0, discrepancy_sum=0.,
                                 invalid_candidates=0)
-        self.diagnostics.update(recovery_events=0, recovery_blocks=0, candidates_scored=0)
+        self.diagnostics.update(recovery_events=0, recovery_blocks=0, candidates_scored=0,
+                                regrasp_events=0, regrasp_skips=0)
+        if self.reachable:
+            self.diagnostics['reachable_advances'] = 0
 
     def recovery_active(self, goal_distance, old_index):
         """Detect repeated missed approaches to the goal in observed latent space."""
@@ -102,15 +155,53 @@ class ScoringAgent(GoalPlanningAgent):
             return True
         return False
 
+    def regrasp_index(self):
+        """Move the subgoal after `patience` decisions without a change of subgoal.
+
+        The official index only moves forward, so a missed grasp leaves the planner chasing
+        "carry" images with an empty hand. At the furthest subgoal, step back `regrasp` subgoals
+        (the supplied images are 80 steps apart and a box takes about 4.5 of them) so candidates
+        are scored on returning to the box. If that earlier subgoal stalls too, resume from the
+        furthest one. With regrasp_skip, every second stall at the same furthest subgoal moves
+        one past it instead, in case the box was placed but the index did not notice.
+        Uses only the index and decision count: no simulator state.
+        """
+        if self.index < self.furthest:
+            self.index = self.furthest
+            return
+        self.retries += 1
+        if self.regrasp_skip and self.retries % 2 == 0 and self.index+1 < len(self.goals):
+            self.index += 1
+            self.diagnostics['regrasp_skips'] += 1
+        else:
+            self.index = max(0, self.index-self.regrasp)
+            self.diagnostics['regrasp_events'] += 1
+
     def goal_index(self, z):
         old = self.index
         super().goal_index(z)
+        if self.regrasp:
+            self.dwell = 0 if self.index != old else self.dwell+1
+            if self.dwell >= self.patience:
+                self.regrasp_index()
+                self.dwell = 0
+        if self.index > self.furthest:
+            self.furthest, self.retries = self.index, 0
         # Reproduces skip48's counter convention, including its initial counter at 0.
         if self.skip and (self.legacy_skip or self.index == old) and self.since >= self.skip and self.index+1 < len(self.goals):
             self.index += 1
             self.stalls += 1
         self.since = 0 if self.index > old else self.since+1
         return self.index
+
+    def adjust_candidates(self, a, mean, std):
+        return a
+
+    def refine_pool(self, actions, pred, goal):
+        return actions, pred
+
+    def adjust_score(self, score, pred):
+        return score
 
     def _rollout(self, blocks, short=False):
         n = len(blocks)
@@ -139,6 +230,7 @@ class ScoringAgent(GoalPlanningAgent):
         self.history = (self.history+[(z-self.z_mean)/self.z_std])[-self.policy.cfg.context:]
         old_index = self.index
         goal = self.goals[self.goal_index(z)]
+        self.goal_trace.append(self.index)
         observed_distance = float((z-goal).square().sum()) if self.recover else 0.
         recovering = self.recover and self.recovery_active(observed_distance, old_index)
         n = self.recovery_candidates if recovering else self.candidates
@@ -150,15 +242,25 @@ class ScoringAgent(GoalPlanningAgent):
             a = torch.cat((a[:-1], shifted[None]))
         self.diagnostics['candidates_scored'] += n
         mean, std = torch.as_tensor(self.a_mean, device=self.device), torch.as_tensor(self.a_std, device=self.device)
+        a = self.adjust_candidates(a, mean, std)
         raw = a*std+mean
         self.diagnostics['proposed_saturated_elements'] += int((raw.abs() > 1).sum())
         self.diagnostics['proposed_elements'] += raw.numel()
-        feasible = (raw.clamp(-1, 1)-mean)/std
         if self.clip:
-            a = feasible
+            a = (raw.clamp(-1, 1)-mean)/std
         pred = self._rollout(a)
+        a, pred = self.refine_pool(a, pred, goal)
+        if self.reachable and self.index == old_index and self.index + 1 < len(self.goals):
+            next_index = self.index + 1
+            next_goal = self.goals[next_index]
+            if reachable_next_goal(self.frames, pred, goal, next_goal,
+                                   self.gap[self.index], self.gap[next_index]):
+                self.index = next_index
+                self.goal_trace[-1] = next_index
+                self.diagnostics['reachable_advances'] += 1
+                goal = next_goal
         d = (pred-goal).square().sum(-1)
-        score = trajectory_cost(d, self.mode, self.sustain)
+        score = self.adjust_score(trajectory_cost(d, self.mode, self.sustain), pred)
         if recovering:
             # Favor an approach that begins soon and persists across consecutive
             # predicted observations. Replan after the first block as usual.
@@ -180,14 +282,22 @@ class ScoringAgent(GoalPlanningAgent):
         else:
             valid = torch.ones(len(a), dtype=torch.bool, device=self.device)
         valid &= torch.isfinite(a).all((1, 2)) & torch.isfinite(pred).all((1, 2)) & torch.isfinite(score)
-        self.diagnostics['invalid_candidates'] += int((~valid).sum())
-        if not bool(valid.any()):
+        invalid_count = int((~valid).sum())
+        self.diagnostics['invalid_candidates'] += invalid_count
+        if invalid_count == len(a):
             raise FloatingPointError('all predicted candidates invalid; episode must be retried/reviewed')
-        # Invalid plans cannot lend support to neighbors.
-        ids = valid.nonzero()[:, 0]
-        supported = neighbor_cost(score[ids], feasible[ids], self.consensus) if self.consensus else score[ids]
-        best = int(ids[supported.argmin()])
-        if self.warm_start:
+        if self.consensus or self.selection:
+            # Normalize only the valid actions used for prefix comparisons.
+            ids = valid.nonzero()[:, 0]
+            feasible = ((a[ids]*std+mean).clamp(-1, 1)-mean)/std
+            if self.selection:
+                previous = self.previous_plan if old_index == self.index else None
+                best = int(ids[supported_selection(score[ids], feasible, previous, self.selection)])
+            else:
+                best = int(ids[neighbor_cost(score[ids], feasible, self.consensus).argmin()])
+        else:
+            best = int(score.masked_fill(~valid, float('inf')).argmin())
+        if self.warm_start or self.selection == 'coherence':
             self.previous_plan = a[best].clone()
         selected_raw = (a[best, 0]*std+mean).cpu().numpy()
         clipped = np.clip(selected_raw, -1, 1)
