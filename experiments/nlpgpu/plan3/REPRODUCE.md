@@ -1,5 +1,7 @@
 # Reproduce the planning results
 
+See [the completed 900-episode comparisons and method description](../../results/benchmark-900/README.md) for the demo-trained release planner and adaptive gradients.
+
 Start with **plain c128**. It uses the frozen TA diffusion policy to propose 128
 trajectories and the frozen JEPA to rank them by alpha50 (half terminal distance,
 half best distance). It executes the first five-action block, then replans.
