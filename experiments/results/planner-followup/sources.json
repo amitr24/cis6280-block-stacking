@@ -1,0 +1,78 @@
+{
+  "probe-continuation18": {
+    "baseline": "b3c9a39188c5329668d98631ad91a60a5319dcb1368152088fbb2e87eafe6677",
+    "alpha50_c128": "b3c9a39188c5329668d98631ad91a60a5319dcb1368152088fbb2e87eafe6677",
+    "alpha50_grad_release_c128": "41c54f445c5a8da5eb5d278d5a5273746637884aad8ab75ceeb346bb782e000b",
+    "alpha50_continuations_c128": "a6de8555cf1bf38546d363ed31de933fd16d04aa65f7ef1db2cd86dcbda0fae5",
+    "alpha50_demo_probe_continuation_c128": "cdc4613d8776ab66b2bfaad9ccd66abda30c30ac42c175d5b74ab4a909b3f03d"
+  },
+  "probe-switch18": {
+    "baseline": "b3c9a39188c5329668d98631ad91a60a5319dcb1368152088fbb2e87eafe6677",
+    "alpha50_c128": "b3c9a39188c5329668d98631ad91a60a5319dcb1368152088fbb2e87eafe6677",
+    "alpha50_grad_release_c128": "41c54f445c5a8da5eb5d278d5a5273746637884aad8ab75ceeb346bb782e000b",
+    "alpha50_continuations_c128": "a6de8555cf1bf38546d363ed31de933fd16d04aa65f7ef1db2cd86dcbda0fae5",
+    "alpha50_demo_probe_continuation_c128": "cdc4613d8776ab66b2bfaad9ccd66abda30c30ac42c175d5b74ab4a909b3f03d",
+    "alpha50_demo_probe_switch_c128": "cd98372580e104edcc7757bc40dc1fcde603572a27bab6bd214833971544bd11"
+  },
+  "probe-switch900": {
+    "alpha50_demo_probe_switch_c128": "e47d8de6a739a9f0d742f600b3fd0ff90a1a4f1a39db43328d6d899cc9a59ac9",
+    "baseline": "e855d85a9bce144c2b0a07ba609488ca482dcd11b056a0244c8fb7f94122bcc0",
+    "alpha50_grad_release_c128": "41c54f445c5a8da5eb5d278d5a5273746637884aad8ab75ceeb346bb782e000b"
+  },
+  "demo-placement24": {
+    "demo_place8_c128": "7edf7fb36dbea40ec1e90902a47791ebf58a36e4a3d80052e1d2c314ce26f51d",
+    "demo_placeweight_c128": "7edf7fb36dbea40ec1e90902a47791ebf58a36e4a3d80052e1d2c314ce26f51d",
+    "alpha50_grad_release_c128": "41c54f445c5a8da5eb5d278d5a5273746637884aad8ab75ceeb346bb782e000b",
+    "baseline": "e855d85a9bce144c2b0a07ba609488ca482dcd11b056a0244c8fb7f94122bcc0"
+  },
+  "demo-gradient-width24": {
+    "demo_refinek4_c128": "8b3c60d69fac8e2977c22182f3a9445eb1364b3af60adf227175dbddc156ee2b",
+    "demo_refinek8_c128": "8b3c60d69fac8e2977c22182f3a9445eb1364b3af60adf227175dbddc156ee2b",
+    "alpha50_grad_release_c128": "41c54f445c5a8da5eb5d278d5a5273746637884aad8ab75ceeb346bb782e000b",
+    "baseline": "e855d85a9bce144c2b0a07ba609488ca482dcd11b056a0244c8fb7f94122bcc0"
+  },
+  "placement-stages35": {
+    "demo_reward_second_c128": "6745a36ff0fc2d189114e70f0f7adfde1012dc4094d667aeb83f464435832b5f",
+    "demo_reward_third_c128": "6745a36ff0fc2d189114e70f0f7adfde1012dc4094d667aeb83f464435832b5f",
+    "alpha50_grad_release_c128": "41c54f445c5a8da5eb5d278d5a5273746637884aad8ab75ceeb346bb782e000b",
+    "baseline": "e855d85a9bce144c2b0a07ba609488ca482dcd11b056a0244c8fb7f94122bcc0"
+  },
+  "demo-c128-grad4-900": {
+    "demo_c128_grad4": "1ba8149bc620fe5a0145534ba93c08bae5287861f7217d1a91bc241ffe12124d",
+    "baseline": "e855d85a9bce144c2b0a07ba609488ca482dcd11b056a0244c8fb7f94122bcc0",
+    "alpha50_grad_release_c128": "41c54f445c5a8da5eb5d278d5a5273746637884aad8ab75ceeb346bb782e000b"
+  },
+  "demo-c128-grad8-900": {
+    "demo_c128_grad8": "b2b6a41619610897923f2cc92608b8bd83470879c5e7816cc855234e4245925d",
+    "baseline": "e855d85a9bce144c2b0a07ba609488ca482dcd11b056a0244c8fb7f94122bcc0",
+    "alpha50_grad_release_c128": "41c54f445c5a8da5eb5d278d5a5273746637884aad8ab75ceeb346bb782e000b"
+  },
+  "demo-c192-grad4-900": {
+    "demo_c192_grad4": "23a980ac0d8980835348dc405e217a83dd5873875f6f6b6e0e5a545cd4683332",
+    "baseline": "e855d85a9bce144c2b0a07ba609488ca482dcd11b056a0244c8fb7f94122bcc0",
+    "alpha50_grad_release_c128": "41c54f445c5a8da5eb5d278d5a5273746637884aad8ab75ceeb346bb782e000b"
+  },
+  "trio100": {
+    "alpha50_grad_release_c128": "41c54f445c5a8da5eb5d278d5a5273746637884aad8ab75ceeb346bb782e000b",
+    "release_grad": "5aa24996b59f45ecbb8ed3cfc4388b2f7a80c9791ee12aac004b3d41940236c1",
+    "baseline": "e855d85a9bce144c2b0a07ba609488ca482dcd11b056a0244c8fb7f94122bcc0",
+    "switch_two": "f65c360ffa7c7357ee264a55843a4d376c07295afaed376fae01572da5354b27",
+    "line_search": "f65c360ffa7c7357ee264a55843a4d376c07295afaed376fae01572da5354b27",
+    "diverse_memory": "f65c360ffa7c7357ee264a55843a4d376c07295afaed376fae01572da5354b27"
+  },
+  "trio900": {
+    "alpha50_grad_release_c128": "41c54f445c5a8da5eb5d278d5a5273746637884aad8ab75ceeb346bb782e000b",
+    "release_grad": "5aa24996b59f45ecbb8ed3cfc4388b2f7a80c9791ee12aac004b3d41940236c1",
+    "baseline": "e855d85a9bce144c2b0a07ba609488ca482dcd11b056a0244c8fb7f94122bcc0",
+    "diverse_memory": "efc18698ff7842a6f3b4eaccef7b5ea26df7aabfeba6207fc9dbccde2e8a1d6e"
+  },
+  "components100": {
+    "alpha50_grad_release_c128": "41c54f445c5a8da5eb5d278d5a5273746637884aad8ab75ceeb346bb782e000b",
+    "release_grad": "5aa24996b59f45ecbb8ed3cfc4388b2f7a80c9791ee12aac004b3d41940236c1",
+    "baseline": "e855d85a9bce144c2b0a07ba609488ca482dcd11b056a0244c8fb7f94122bcc0",
+    "diverse_memory": "efc18698ff7842a6f3b4eaccef7b5ea26df7aabfeba6207fc9dbccde2e8a1d6e",
+    "diversity_only": "a609896210e4aa02511bf63f544413353b93c4fbba1b552ef76936e2a9f559f0",
+    "memory_only": "a609896210e4aa02511bf63f544413353b93c4fbba1b552ef76936e2a9f559f0",
+    "release_diverse_memory": "a609896210e4aa02511bf63f544413353b93c4fbba1b552ef76936e2a9f559f0"
+  }
+}

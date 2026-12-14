@@ -1,0 +1,105 @@
+{
+  "manifest": "e47d8de6a739a9f0d742f600b3fd0ff90a1a4f1a39db43328d6d899cc9a59ac9",
+  "results": {
+    "all": {
+      "episodes": 900,
+      "expected": 900,
+      "mean_peak_boxes": 1.6688888888888889,
+      "reached": {
+        "1": 784,
+        "2": 505,
+        "3": 186,
+        "4": 27
+      },
+      "switches": 242,
+      "switch_median": 233.5,
+      "vs_saved_ta": {
+        "paired_scenes": 193,
+        "delta": 0.2987910189982729,
+        "ci95": [
+          0.18825561312607947,
+          0.4127806563039723
+        ],
+        "agent_s": 98.58514680483593,
+        "baseline_agent_s": 51.99360967184802,
+        "ratio": 1.8961012214201958
+      },
+      "vs_standalone_probe": {
+        "paired_scenes": 300,
+        "delta": -0.022222222222222227,
+        "ci95": [
+          -0.11111111111111109,
+          0.06777777777777777
+        ],
+        "agent_s": 98.6,
+        "baseline_agent_s": 100.24566666666668,
+        "ratio": 0.9835836628017169
+      },
+      "vs_old_adaptive": {
+        "paired_scenes": 300,
+        "delta": -0.006666666666666672,
+        "ci95": [
+          -0.10333333333333335,
+          0.09113888888888849
+        ],
+        "agent_s": 98.6,
+        "baseline_agent_s": 100.22377777777777,
+        "ratio": 0.9837984776289503
+      },
+      "ta_paired_means": {
+        "alpha50_demo_probe_switch_c128": 1.6424870466321244,
+        "baseline": 1.3436960276338514
+      }
+    },
+    "outside_development": {
+      "episodes": 846,
+      "expected": 846,
+      "mean_peak_boxes": 1.6513002364066194,
+      "reached": {
+        "1": 739,
+        "2": 472,
+        "3": 165,
+        "4": 21
+      },
+      "switches": 221,
+      "switch_median": 234.0,
+      "vs_saved_ta": {
+        "paired_scenes": 175,
+        "delta": 0.2819047619047619,
+        "ci95": [
+          0.17142857142857143,
+          0.3961904761904761
+        ],
+        "agent_s": 98.67238095238095,
+        "baseline_agent_s": 51.88552380952381,
+        "ratio": 1.9017323852143362
+      },
+      "vs_standalone_probe": {
+        "paired_scenes": 282,
+        "delta": -0.02955082742316785,
+        "ci95": [
+          -0.12174940898345152,
+          0.06028368794326241
+        ],
+        "agent_s": 98.65508274231678,
+        "baseline_agent_s": 100.24775413711585,
+        "ratio": 0.984112647624797
+      },
+      "vs_old_adaptive": {
+        "paired_scenes": 282,
+        "delta": -0.01891252955082742,
+        "ci95": [
+          -0.11702127659574468,
+          0.07919621749408982
+        ],
+        "agent_s": 98.65508274231678,
+        "baseline_agent_s": 100.21536643026006,
+        "ratio": 0.9844306941787307
+      },
+      "ta_paired_means": {
+        "alpha50_demo_probe_switch_c128": 1.6114285714285714,
+        "baseline": 1.3295238095238096
+      }
+    }
+  }
+}

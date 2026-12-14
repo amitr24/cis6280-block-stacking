@@ -1,0 +1,150 @@
+{
+  "manifest": "6745a36ff0fc2d189114e70f0f7adfde1012dc4094d667aeb83f464435832b5f",
+  "matched_scenes": 35,
+  "results": {
+    "demo_reward_second_c128": {
+      "completed": 105,
+      "matched": 105,
+      "mean": 1.7904761904761906,
+      "reached": {
+        "1": 92,
+        "2": 64,
+        "3": 25,
+        "4": 7
+      },
+      "progression_1_to_2": 0.6956521739130435,
+      "progression_2_to_3": 0.390625,
+      "episodes_using_new_score": 92,
+      "vs_saved_ta": {
+        "paired_scenes": 35,
+        "delta": 0.40952380952380957,
+        "ci95": [
+          0.15238095238095237,
+          0.6761904761904763
+        ],
+        "agent_s": 99.97142857142858,
+        "baseline_agent_s": 51.852380952380955,
+        "ratio": 1.9280007346863808
+      },
+      "vs_demo_probe": {
+        "paired_scenes": 35,
+        "delta": 0.019047619047619063,
+        "ci95": [
+          -0.1714285714285714,
+          0.2
+        ],
+        "agent_s": 99.97142857142858,
+        "baseline_agent_s": 100.30952380952381,
+        "ratio": 0.9966294801803941
+      }
+    },
+    "demo_reward_third_c128": {
+      "completed": 105,
+      "matched": 105,
+      "mean": 1.619047619047619,
+      "reached": {
+        "1": 93,
+        "2": 53,
+        "3": 22,
+        "4": 2
+      },
+      "progression_1_to_2": 0.5698924731182796,
+      "progression_2_to_3": 0.41509433962264153,
+      "episodes_using_new_score": 35,
+      "vs_saved_ta": {
+        "paired_scenes": 35,
+        "delta": 0.2380952380952381,
+        "ci95": [
+          -0.019047619047619056,
+          0.4857142857142857
+        ],
+        "agent_s": 100.51619047619049,
+        "baseline_agent_s": 51.852380952380955,
+        "ratio": 1.9385067499311233
+      },
+      "vs_demo_probe": {
+        "paired_scenes": 35,
+        "delta": -0.1523809523809524,
+        "ci95": [
+          -0.3142857142857143,
+          0.009523809523809518
+        ],
+        "agent_s": 100.51619047619049,
+        "baseline_agent_s": 100.30952380952381,
+        "ratio": 1.002060289579872
+      }
+    },
+    "alpha50_grad_release_c128": {
+      "completed": 105,
+      "matched": 105,
+      "mean": 1.7714285714285714,
+      "reached": {
+        "1": 93,
+        "2": 65,
+        "3": 24,
+        "4": 4
+      },
+      "progression_1_to_2": 0.6989247311827957,
+      "progression_2_to_3": 0.36923076923076925,
+      "episodes_using_new_score": 0,
+      "vs_saved_ta": {
+        "paired_scenes": 35,
+        "delta": 0.39047619047619053,
+        "ci95": [
+          0.1523809523809524,
+          0.6285714285714286
+        ],
+        "agent_s": 100.30952380952381,
+        "baseline_agent_s": 51.852380952380955,
+        "ratio": 1.9345210763155478
+      },
+      "vs_demo_probe": {
+        "paired_scenes": 35,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "agent_s": 100.30952380952381,
+        "baseline_agent_s": 100.30952380952381,
+        "ratio": 1.0
+      }
+    },
+    "baseline": {
+      "completed": 105,
+      "matched": 105,
+      "mean": 1.380952380952381,
+      "reached": {
+        "1": 89,
+        "2": 46,
+        "3": 8,
+        "4": 2
+      },
+      "progression_1_to_2": 0.5168539325842697,
+      "progression_2_to_3": 0.17391304347826086,
+      "episodes_using_new_score": 0,
+      "vs_saved_ta": {
+        "paired_scenes": 35,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "agent_s": 51.852380952380955,
+        "baseline_agent_s": 51.852380952380955,
+        "ratio": 1.0
+      },
+      "vs_demo_probe": {
+        "paired_scenes": 35,
+        "delta": -0.39047619047619053,
+        "ci95": [
+          -0.6285714285714286,
+          -0.1523809523809524
+        ],
+        "agent_s": 51.852380952380955,
+        "baseline_agent_s": 100.30952380952381,
+        "ratio": 0.5169238072632328
+      }
+    }
+  }
+}
