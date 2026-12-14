@@ -1,0 +1,4 @@
+*.pt binary
+*.py -text
+*.sh text eol=lf
+reports/*.json -text

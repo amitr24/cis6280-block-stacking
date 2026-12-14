@@ -69,6 +69,12 @@ def make_agent(kind, checkpoint, world_model, config):
             kwargs.setdefault('world_model', world_model)
         if kind == 'df':
             _worker[key] = LatentPolicyAgent(checkpoint, 'cuda', **kwargs)
+        elif kind == 'goal' and kwargs.get('experiment') == 'diverse_memory':
+            from experiments.official.trio import TrioAgent
+            import torch
+            torch.use_deterministic_algorithms(True)
+            torch.backends.cudnn.benchmark = False
+            _worker[key] = TrioAgent(checkpoint, 'cuda', **kwargs)
         elif kind == 'goal':
             _worker[key] = GoalPlanningAgent(checkpoint, 'cuda', **kwargs)
         else:

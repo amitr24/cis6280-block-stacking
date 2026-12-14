@@ -1,0 +1,1 @@
+{"candidates":128,"generate":16,"execute":1,"tau":0.25,"mode":"alpha","clip":true,"probe":"linear_probe.pt","refinement":"alpha_grad","release_probe":"release_probe.pt","experiment":"diverse_memory"}
