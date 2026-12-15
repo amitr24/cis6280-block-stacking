@@ -1,64 +1,48 @@
-# CIS 6280 Planning · Four-box stacking
+# CIS 6280 · Four-box stacking
 
-The strongest configuration evaluated on all 900 validation episodes is **placement-triggered refinement with subgoal lookahead**. It scores **1.684 mean peak boxes at 1.87× TA compute**. The **frozen grading submission** is commit [34f90ce](https://github.com/amitr24/cis6280-block-stacking/tree/34f90ce059daceb3a4851074bcf5eb11e13607b3), which scored **1.663 at 1.93× TA compute** on the same episodes. The lookahead planner was evaluated after the freeze.
+**For grading, use the frozen submission at [commit 34f90ce](https://github.com/amitr24/cis6280-block-stacking/tree/34f90ce059daceb3a4851074bcf5eb11e13607b3).** Our strongest 900-episode result through the Stage 5 evaluator came from **placement-triggered refinement with subgoal lookahead**, evaluated after the submission freeze.
 
-| What to run | Planner | Reproduction |
-|---|---|---|
-| Frozen submission for grading | Diversity and failure memory at `34f90ce` | [Frozen setup and validation](#reproduce-the-frozen-validation-run) · [original evaluator reports](experiments/official/reports/) |
-| Best full-validation configuration | Placement-triggered refinement with subgoal lookahead | [Full lookahead commands](#reproduce-the-best-full-validation-run) · [900-episode reports](experiments/results/placement-planner/lookahead-900/) |
+| Planner | Mean peak boxes | TA compute | Run and verify |
+|---|---:|---:|---|
+| Frozen submission · diversity and failure memory | 1.663 | 1.93× | [Run instructions](#run-the-frozen-submission) · [evaluator JSONs](experiments/official/reports/) |
+| Post-freeze · placement with lookahead | **1.684** | **1.87×** | [Run instructions](#run-placement-with-lookahead) · [evaluator JSONs and comparison](experiments/results/placement-planner/lookahead-900/) |
 
-## Setup for either validation run
+Both results use **900 validation episodes** across 300 scenes and sampler seeds 0, 2, and 3. Compute is mean agent time relative to the TA planner on 579 matched RTX A6000 episodes. Lookahead scored **0.011 boxes higher** than placement alone (paired 95% interval −0.064 to +0.089). [Full paired comparison](experiments/results/placement-planner/lookahead-900/comparison.json)
 
-Run these commands from the root of the GitHub checkout on Linux with NVIDIA CUDA and EGL. Choose one worktree per run so the frozen code and the lookahead patch stay separate.
+## Set up an evaluation checkout
+
+Use Linux with NVIDIA CUDA and EGL. From a full checkout of this repository, create a fresh worktree at the frozen commit for the planner you want to run. Change the worktree path to `../cis6280-lookahead` for the lookahead run.
 
 ~~~bash
 export SOURCE_CHECKOUT="$PWD"
-export FROZEN_COMMIT=34f90ce059daceb3a4851074bcf5eb11e13607b3
-
-worktree=../cis6280-frozen  # Use ../cis6280-lookahead for the lookahead run.
-git worktree add --detach "$worktree" "$FROZEN_COMMIT"
+worktree=../cis6280-frozen
+git worktree add --detach "$worktree" 34f90ce059daceb3a4851074bcf5eb11e13607b3
 cd "$worktree"
 
-bash scripts/setup.sh
+PYTHON_BIN=python3.13 bash scripts/setup.sh
 source .venv/bin/activate
-
-hf download YongYong/cis6280-stack-world-models-v2 \
-  policy/df-smwm-c1-sigma04/policy.pt jepa/smwm-c3/model.pt \
-  --local-dir checkpoints
-hf download YongYong/cis6280-stack-datasets-v2 --repo-type dataset \
-  goals/scripted-val300-every80/goals.npz --local-dir dataset
-
-mkdir -p p w g
-cp checkpoints/policy/df-smwm-c1-sigma04/policy.pt p/policy.pt
-cp checkpoints/jepa/smwm-c3/model.pt w/model.pt
-cp dataset/goals/scripted-val300-every80/goals.npz g/goals.npz
-
-sha256sum -c <<'SHA256'
-8e1e0cea81ab55d0b2223ea28fa70c429227522f2543b98c43f3ae05048788f3  p/policy.pt
-26590118c9cb38e6af88248a3379c6622c89160d605d68e7d48f586527e821aa  w/model.pt
-806baf20fe85e4e48a071e97625624ac704a4cb5c1b1a2a98f6384ab134fa965  g/goals.npz
-c525cca4afd89180269bf410936067a36f8dcc6bc09ae0f6dfd3506cd91dc321  experiments/official/linear_probe.pt
-fad442f3871bf12a922b4514c8f1bf323f94ed5994418e8381a6559a40d2b910  experiments/official/release_probe.pt
-SHA256
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
 ~~~
 
-The setup script installs the course dependencies and downloads the pinned hand meshes. The validation run used Python 3.13.16, PyTorch 2.14.0+cu130, NumPy 2.5.3, and MuJoCo 3.13.0. Keep the short artifact paths above because the evaluator includes path components in its report filenames. For multiple GPUs on one host, set `GPUS` to the assigned GPU IDs and `WORKERS` to the number of IDs, for example `GPUS=0,1 WORKERS=2`. Use matching CUDA and EGL GPU assignments.
+The setup script installs the dependencies and pinned hand assets. Put the released TA policy, world model, and validation goals at **`p/policy.pt`**, **`w/model.pt`**, and **`g/goals.npz`**, respectively. The probes are already checked in. The [artifact download and hash checks](experiments/results/placement-planner/#set-up-a-separate-evaluation-checkout) give the exact commands and verify all five inputs. Use the short paths above to keep evaluator filenames within filesystem limits.
 
-## Reproduce the frozen validation run
+The commands below default to one GPU and one worker. To use several GPUs on one host, export the IDs assigned to your job and use one worker per ID, for example `export GPUS=0,1 WORKERS=2`. The evaluator uses those IDs for both CUDA and EGL. The archived runs used RTX A6000 GPUs, Python 3.13.16, PyTorch 2.14.0+cu130, NumPy 2.5.3, and MuJoCo 3.13.0.
 
-In the unpatched frozen worktree, run the Stage 5 launcher. It evaluates 300 validation scenes with sampler seeds 0, 2, and 3 and writes a report for each seed.
+## Run the frozen submission
+
+For **validation**, run this from the unpatched worktree. The Stage 5 launcher verifies the input hashes and writes one evaluator JSON per sampler seed.
 
 ~~~bash
 export POLICY=p/policy.pt WORLD_MODEL=w/model.pt GOALS=g/goals.npz
-export GPUS=0 WORKERS=1 OUT=validation-frozen
+export OUT=validation-frozen
 bash experiments/official/stage5.sh
 ~~~
 
-For the **course held-out evaluation**, use the frozen worktree and the course-provided evaluator command and goals. Pass the frozen config with `--configs "$(cat experiments/official/config.json)"` and set `CUBLAS_WORKSPACE_CONFIG=:4096:8` before starting Python. The Stage 5 validation launcher checks the validation goals hash and is intended for the validation data. Keep held-out evaluator JSONs separate. [Frozen config and planner details](experiments/official/README.md)
+For **course grading**, run the course-provided held-out evaluator command and goals from the same unpatched worktree. Pass `--configs "$(cat experiments/official/config.json)"` and set `CUBLAS_WORKSPACE_CONFIG=:4096:8`. Keep held-out outputs separate from validation. [Frozen planner configuration and evaluation notes](experiments/official/README.md)
 
-## Reproduce the best full-validation run
+## Run placement with lookahead
 
-From a separate worktree at the same frozen commit, after the common setup, apply the archived evaluator patch and copy the exact planner modules. The variant is selected by `reserve=16` and `ahead=true`. It uses **128 candidates and refines two at a time**, the configuration evaluated on all 900 episodes.
+From a separate fresh worktree at the frozen commit, complete the common setup and apply the archived evaluator wiring. The run below uses **128 candidates and refinement width two**, the setting evaluated on all 900 episodes.
 
 ~~~bash
 archive="$SOURCE_CHECKOUT/experiments/results/placement-planner/lookahead-900"
@@ -66,7 +50,7 @@ git apply --check "$archive/evaluator.patch"
 git apply "$archive/evaluator.patch"
 cp "$archive"/{fixed_budget,placement_budget,subgoal_lookahead}.py experiments/official/
 
-export MUJOCO_GL=egl PYOPENGL_PLATFORM=egl CUDA_DEVICE_ORDER=PCI_BUS_ID
+export MUJOCO_GL=egl PYOPENGL_PLATFORM=egl
 export CUBLAS_WORKSPACE_CONFIG=:4096:8 OMP_NUM_THREADS=1
 export PLACEMENT_OUT="$PWD/validation-lookahead"
 mkdir -p "$PLACEMENT_OUT"
@@ -79,22 +63,22 @@ python -m assignment.training.planning.evaluate p/policy.pt \
   --out-dir "$PLACEMENT_OUT"
 ~~~
 
-The archived [distributed launcher](experiments/results/placement-planner/lookahead-900/lookahead900.sbatch) shows how the original run divided scenes across A6000s. Each scene-and-seed pair must appear once. The [reproduction guide](experiments/results/placement-planner/#check-the-reported-numbers) includes a script to verify the 900 keys and recompute mean peak boxes and mean agent seconds. The reported compute ratios use the same 579 episodes with saved TA timings on RTX A6000s.
+See the [original Slurm launcher](experiments/results/placement-planner/lookahead-900/lookahead900.sbatch) for the distributed scene partition and the [results verification procedure](experiments/results/placement-planner/#check-the-reported-numbers) to check the episode keys and recompute the means. The frozen planner's timing guard can affect action selection across machines. The post-freeze placement schedule uses fixed attempt counts and predicted placement outcomes.
 
-## What we changed
+## Planner and experiments
 
-- **Score action sequences with the frozen world model.** We sample candidates from the released TA diffusion policy and rank their 16-block predictions by equal weights on terminal and minimum squared latent distance to the active visual subgoal. The agent executes one block and replans from the next observation.
-- **Refine distinct candidates and recover from stalled approaches.** The planner applies one bounded action-gradient step to the best candidate and a diverse candidate from the top 16, retaining the originals for final ranking. Frozen linear probes estimate grasp, stack progress, and release readiness. A short failure memory discourages repeating actions during a stalled empty-hand approach.
-- **Schedule refinement around placement and score the next subgoal.** The deterministic placement variant schedules 47 refinement attempts and reserves up to 16 for carry decisions with conflicting predicted placement outcomes. Lookahead adds a bounded bonus when a rollout predicts reaching the active subgoal before making progress toward the next supplied image. It uses the existing rollouts and preserves the subgoal-advancement rule.
+- **Rank proposals with the frozen world model.** The released diffusion policy samples action sequences. The planner averages terminal and closest-approach squared latent distances to the active visual subgoal, then executes one action block and replans.
+- **Refine distinct proposals and avoid repeating stalls.** One bounded gradient step updates the best proposal and a diverse proposal selected from the top 16. The original proposals stay in the pool. The planner scores grasp and release transitions with two frozen probes and penalizes repeated actions when an empty-hand approach stalls.
+- **Focus refinement on placement and look ahead.** The post-freeze variant schedules 47 fixed attempts and reserves up to 16 for carry decisions where predicted placement outcomes disagree. When the observation is near the active subgoal, a rollout earns a bounded bonus for predicting that it will reach that subgoal and then move toward the next one. [Placement method](experiments/results/placement-planner/METHODS.tex) · [Lookahead implementation](experiments/results/placement-planner/lookahead-900/subgoal_lookahead.py)
 
-The policy, world model, and supplied goals stay frozen. The planner uses camera observations, supplied images, predictions, and action history. The probes were fit offline on simulator-derived labels from released demonstrations that exclude the 300 validation scenes. [Report-ready methods](experiments/results/placement-planner/METHODS.tex) · [Probe provenance](experiments/results/benchmark-900/README.md)
+The released policy, world model, and goal images stay frozen. At evaluation, the planner uses camera observations, goal images, predicted latents, and action history. The probes were fit offline with simulator-derived labels from released demonstrations, using scenes outside the 300-scene validation set. [Probe provenance](experiments/results/benchmark-900/README.md)
 
-### Experiments and evidence
+| Evidence | What it measures |
+|---|---|
+| [Experiment A · matched ablations](experiments/results/placement-planner/experiment-a/comparison_with_lookahead.json) | Staged deterministic components, including placement with and without lookahead, on the same 96 episodes |
+| [Experiment B · lookahead compute curve](experiments/results/placement-planner/experiment-b/lookahead-curve/score_vs_compute.png) · [data](experiments/results/placement-planner/experiment-b/lookahead-curve/comparison.json) | Seven candidate-count and width settings on 96 episodes. The 192-candidate, width-two setting scored 1.760 at 2.24× compute on this sweep. |
+| [Full validation and pilot archive](experiments/results/placement-planner/) | Episode reports, exact configurations, and reproduction scripts |
 
-- **Experiment A** uses the same 96 episodes for the staged deterministic ablations, including placement with and without lookahead. [Full paired ablation](experiments/results/placement-planner/experiment-a/comparison_with_lookahead.json)
-- **Experiment B** sweeps candidate counts and refinement widths on those same 96 episodes. The strongest 96-episode lookahead setting had 192 candidates and width 2, scoring 1.760 at 2.24× compute. The 900-episode result reported above uses 128 candidates and width 2. [Lookahead curve](experiments/results/placement-planner/experiment-b/lookahead-curve/score_vs_compute.png) · [curve data and compute caps](experiments/results/placement-planner/experiment-b/lookahead-curve/comparison.json)
-- **Full matched validation** shows a lookahead gain of +0.011 boxes over placement alone, with a paired 95% interval of −0.064 to +0.089. [900-episode comparison](experiments/results/placement-planner/lookahead-900/comparison.json)
+## Course repository
 
-## Course repository and simulator
-
-This is the World Model Gym assignment repository. The task uses a five-finger Sharpa Wave hand and two wrist cameras to stack four boxes in a goal zone. The [course assignment](assignment/README.md) links the [Planning Track](assignment/planning/README.md) and [Training Track](assignment/training/README.md). The [simulator guide](docs/SIMULATOR.md) documents installation, rendering, and interactive playback. See the [task specification](docs/SHARPA_BOX_STACKING.md) and [varied boxes specification](docs/SHARPA_VARIED_BOXES.md) for scene generation, controls, and scoring.
+World Model Gym provides the Sharpa Wave hand simulator and the four-box task with two wrist cameras. [Course overview](assignment/README.md) · [Planning track](assignment/planning/README.md) · [Training track](assignment/training/README.md) · [Simulator guide](docs/SIMULATOR.md) · [Box-stacking task](docs/SHARPA_BOX_STACKING.md)
