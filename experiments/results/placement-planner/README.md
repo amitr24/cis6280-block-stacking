@@ -17,3 +17,19 @@ The `episodes` folders contain unchanged evaluator JSON content with shortened f
 
 
 The [full third-box expansion](third-box-900/comparison.json) scored **1.659** over 900 episodes at **1.88× TA compute**, versus **1.673** for placement alone. Its paired change was −0.014 boxes (95% interval −0.033 to +0.004), with 579 matched timing episodes.
+
+## Experiment B · Score versus compute
+
+The [curve](experiment-b/score_vs_compute.png), [matched results](experiment-b/comparison.json), raw evaluator reports, and reproduction scripts are available in the experiment-b folder. All configurations scored the same 96 episodes (32 scenes and seeds 0, 2 and 3), with timing computed on 42 matched TA episodes. The placement sweep varied candidate count at width two and varied refinement width at 128 candidates.
+
+| Candidate count | Width | Mean peak boxes | TA compute |
+|---:|---:|---:|---:|
+| 16 | 2 | 1.740 | 1.26× |
+| 32 | 2 | 1.708 | 1.27× |
+| 64 | 2 | 1.615 | 1.39× |
+| 128 | 2 | 1.604 | 1.83× |
+| 192 | 2 | 1.688 | 2.24× |
+| 128 | 4 | 1.521 | 1.83× |
+| 128 | 8 | 1.646 | 1.81× |
+
+The 16-candidate arm had the highest mean on this screen. Its paired difference from the 128-candidate width-two reference was +0.135 boxes (95% scene-bootstrap interval −0.167 to +0.438). All points were within the 3× limit. Timing differences include the effect of the placement trigger firing at different decisions. This is a targeted sweep on a validation subset.
