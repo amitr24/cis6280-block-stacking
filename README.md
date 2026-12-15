@@ -6,6 +6,14 @@ This repository contains the MuJoCo dexterous manipulation simulator and the **C
   <img src="docs/env_demo.gif" width="480" alt="Four-box stacking in VariedBoxEnv (front and side views)" />
 </p>
 
+## CIS 6280 planning submission
+
+- **Frozen submission code** [34f90ce](https://github.com/amitr24/cis6280-block-stacking/tree/34f90ce059daceb3a4851074bcf5eb11e13607b3). Check out this commit for the submitted planner and the course held-out evaluation.
+- **Frozen validation result** 1.663 mean peak boxes on 300 scenes with sampler seeds 0, 2, and 3. Mean agent time was 100.242 seconds. The timing ratio was 1.93× the TA planner on 579 matched RTX A6000 episodes. See the [Stage 5 reproduction command](experiments/official/README.md#reproduce-validation) and [original evaluator reports](experiments/official/reports/).
+- **Post-freeze development results** The [placement and lookahead reproducibility guide](experiments/results/placement-planner/) links Experiments A and B, raw episode reports, and [report-ready methods](experiments/results/placement-planner/METHODS.tex). The best full-validation result in that archive is 1.684 boxes at 1.87× TA compute for placement with lookahead.
+
+The planning experiments use the released TA policy, world model, and goal images. The planner makes decisions from observations, predicted latents, and action history. The offline probe supervision and evaluation protocol are documented in the [frozen planner README](experiments/official/README.md#what-the-planner-uses).
+
 ## Course Assignment
 
 Start with **[`assignment/README.md`](assignment/README.md)** for an overview of the task. The assignment offers two tracks:
