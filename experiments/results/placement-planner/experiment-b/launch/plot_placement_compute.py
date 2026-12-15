@@ -30,6 +30,10 @@ def main():
             axis.annotate(f"{n} / {k}", (point["ta_ratio"], point["mean"]),
                           xytext=(4, 5 if marker == "o" else -11),
                           textcoords="offset points", fontsize=8)
+    if "placement_lookahead" in rows:
+        point = rows["placement_lookahead"]
+        axis.scatter(point["ta_ratio"], point["mean"], marker="D", s=46,
+                     color="tab:green", label="128 / 2 + lookahead", zorder=4)
     axis.axvline(3, color="0.45", linestyle="--", label="3× compute cap")
     axis.set(xlabel=f"Agent time relative to TA ({report['timing_pairs']} matched episodes)",
              ylabel="Mean peak boxes (96 episodes)")

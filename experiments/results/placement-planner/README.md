@@ -57,3 +57,11 @@ On this subset, Alpha50 gained 0.229 boxes over base (95% paired scene-bootstrap
 ## Full subgoal lookahead
 
 The [full subgoal lookahead run](lookahead-900/comparison.json) scored **1.684** versus **1.673** for placement alone across the same 900 episodes. The paired gain was +0.011 boxes (95% scene-bootstrap interval −0.064 to +0.089). Both used 1.86–1.87× the saved TA compute on 579 matched episodes. The folder contains the original evaluator JSONs and reproduction files.
+
+## Subgoal lookahead in Experiments A and B
+
+The [extended Experiment A table](experiment-a/comparison_with_lookahead.json) compares placement with and without lookahead on the identical 96 scene-seed pairs. The [extended Experiment B data](experiment-b/comparison_with_lookahead.json) show the same variant as a separate point on the [score-versus-compute curve](experiment-b/score_vs_compute.png), with 128 candidates and refinement width two. The point is separate from the candidate and width sweeps.
+
+On the paired subset, lookahead scored **1.646 mean peak boxes at 1.82× TA compute**, versus **1.604 at 1.83×** for placement alone. The paired gain was **+0.042** boxes (95% scene-bootstrap interval −0.177 to +0.271), with compute measured on the same 42 episodes. Of 51 lookahead episodes that reached two boxes, 18 reached three. For placement alone, 17 of 52 reached three. The separate 900-episode evaluation is linked above. Its numbers do not enter the 96-episode curve or ablation.
+
+The lookahead bonus reuses the rollout latents for ranking. The current observation must be within 0.75 times the active subgoal's squared latent spacing. A candidate must predict reaching the current subgoal within 0.5 times that spacing before a later frame can earn credit for getting closer to the next supplied subgoal. We normalize that progress by the squared distance between the two goals and cap it at one. The maximum score reduction is 0.10 times the active subgoal spacing. The advancement rule and gradient objective remain the same.
