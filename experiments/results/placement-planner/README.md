@@ -33,3 +33,23 @@ The [curve](experiment-b/score_vs_compute.png), [matched results](experiment-b/c
 | 128 | 8 | 1.646 | 1.81× |
 
 The 16-candidate arm had the highest mean on this screen. Its paired difference from the 128-candidate width-two reference was +0.135 boxes (95% scene-bootstrap interval −0.167 to +0.438). All points were within the 3× limit. Timing differences include the effect of the placement trigger firing at different decisions. This is a targeted sweep on a validation subset.
+
+## Experiment A · Deterministic ablation
+
+The [paired results](experiment-a/comparison.json), original episode reports, and reproduction source cover the same 96 episodes across all arms. Each gradient arm uses a deterministic allocation of attempts. The TA architecture was evaluated afresh to complete the matched performance sample. Compute ratios divide by the separately saved TA timings on the 42 common episodes with timing records. The fresh base arm used 0.82× that saved reference.
+
+| Arm | Mean peak boxes | TA compute |
+|---|---:|---:|
+| Base | 1.469 | 0.82× |
+| Alpha50 | 1.698 | 1.05× |
+| Alpha50 + clipping | 1.510 | 1.06× |
+| Increase clipped pool to 128 | 1.615 | 1.61× |
+| Add probe scores | 1.656 | 1.60× |
+| Add 47 fixed top-two gradient attempts | 1.510 | 1.81× |
+| Fixed gradients + diversity | 1.604 | 1.81× |
+| Fixed gradients + memory | 1.354 | 1.81× |
+| 47 fixed attempts + diversity and memory | 1.594 | 1.82× |
+| 63 fixed attempts + diversity and memory | 1.531 | 1.89× |
+| 47 fixed plus up to 16 placement-triggered attempts | 1.604 | 1.83× |
+
+On this subset, Alpha50 gained 0.229 boxes over base (95% paired scene-bootstrap interval +0.042 to +0.417). Clipping reduced the score by 0.188 boxes after Alpha50 (−0.344 to −0.031). The placement trigger gained 0.010 boxes compared with the 47 fixed attempts (−0.073 to +0.094) and 0.073 compared with the 63 fixed attempts (−0.167 to +0.313). The placement and 63-attempt controls reuse the exact matching episodes from the full validation runs. See the placement-900 and evenly-spaced-900 folders for those original reports.
