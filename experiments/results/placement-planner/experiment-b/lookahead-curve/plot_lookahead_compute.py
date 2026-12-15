@@ -31,7 +31,7 @@ def main():
                           xytext=(4, 5 if marker == "o" else -11),
                           textcoords="offset points", fontsize=8)
     axis.axvline(3, color="0.45", linestyle="--", label="3× compute cap")
-    axis.set(xlabel=f"Agent time relative to TA ({report['timing_pairs']} matched episodes)",
+    axis.set(xlabel=f"Agent time relative to Baseline Planner ({report['timing_pairs']} matched episodes)",
              ylabel="Mean peak boxes (96 episodes)")
     axis.set_title("Placement with subgoal lookahead")
     axis.grid(alpha=.2)

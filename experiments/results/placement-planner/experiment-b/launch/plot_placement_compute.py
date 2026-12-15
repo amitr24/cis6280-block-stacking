@@ -35,7 +35,7 @@ def main():
         axis.scatter(point["ta_ratio"], point["mean"], marker="D", s=46,
                      color="tab:green", label="128 / 2 + lookahead", zorder=4)
     axis.axvline(3, color="0.45", linestyle="--", label="3× compute cap")
-    axis.set(xlabel=f"Agent time relative to TA ({report['timing_pairs']} matched episodes)",
+    axis.set(xlabel=f"Agent time relative to Baseline Planner ({report['timing_pairs']} matched episodes)",
              ylabel="Mean peak boxes (96 episodes)")
     axis.grid(alpha=.2)
     axis.legend()
