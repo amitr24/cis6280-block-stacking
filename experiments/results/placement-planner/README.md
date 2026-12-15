@@ -53,3 +53,7 @@ The [paired results](experiment-a/comparison.json), original episode reports, an
 | 47 fixed plus up to 16 placement-triggered attempts | 1.604 | 1.83× |
 
 On this subset, Alpha50 gained 0.229 boxes over base (95% paired scene-bootstrap interval +0.042 to +0.417). Clipping reduced the score by 0.188 boxes after Alpha50 (−0.344 to −0.031). The placement trigger gained 0.010 boxes compared with the 47 fixed attempts (−0.073 to +0.094) and 0.073 compared with the 63 fixed attempts (−0.167 to +0.313). The placement and 63-attempt controls reuse the exact matching episodes from the full validation runs. See the placement-900 and evenly-spaced-900 folders for those original reports.
+
+## Full subgoal lookahead
+
+The [full subgoal lookahead run](lookahead-900/comparison.json) scored **1.684** versus **1.673** for placement alone across the same 900 episodes. The paired gain was +0.011 boxes (95% scene-bootstrap interval −0.064 to +0.089). Both used 1.86–1.87× the saved TA compute on 579 matched episodes. The folder contains the original evaluator JSONs and reproduction files.
