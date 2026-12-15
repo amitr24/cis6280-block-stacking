@@ -1,0 +1,50 @@
+diff --git a/assignment/training/planning/evaluate.py b/assignment/training/planning/evaluate.py
+index d7030c7..bef2fa6 100644
+--- a/assignment/training/planning/evaluate.py
++++ b/assignment/training/planning/evaluate.py
+@@ -74,6 +74,21 @@ def make_agent(kind, checkpoint, world_model, config):
+             import torch
+             torch.use_deterministic_algorithms(True)
+             torch.backends.cudnn.benchmark = False
++            if kwargs.pop('ahead', False):
++                from experiments.official.subgoal_lookahead import (
++                    LookaheadPlacementAgent, WiderLookaheadPlacementAgent)
++                TrioAgent = (WiderLookaheadPlacementAgent if 'width' in kwargs
++                             else LookaheadPlacementAgent)
++            elif 'reserve' in kwargs:
++                from experiments.official.placement_budget import PlacementBudgetAgent
++                if kwargs.get('width', 2) != 2:
++                    from experiments.official.placement_ab import WiderPlacementAgent
++                    TrioAgent = WiderPlacementAgent
++                else:
++                    TrioAgent = PlacementBudgetAgent
++            elif 'budget' in kwargs:
++                from experiments.official.fixed_budget import FixedBudgetAgent
++                TrioAgent = FixedBudgetAgent
+             _worker[key] = TrioAgent(checkpoint, 'cuda', **kwargs)
+         elif kind == 'goal':
+             _worker[key] = GoalPlanningAgent(checkpoint, 'cuda', **kwargs)
+diff --git a/experiments/official/trio.py b/experiments/official/trio.py
+index b699680..0e0709f 100644
+--- a/experiments/official/trio.py
++++ b/experiments/official/trio.py
+@@ -74,6 +74,19 @@ class TrioAgent(VariantAgent):
+         distance = (prefix - actions[:1, :4]).square().mean((1, 2))
+         quality = torch.linspace(1., .25, 16, device=pool.device)
+         diversity = (distance * quality).masked_fill(~costs[ids].isfinite(), -1)
++        if getattr(self, 'ab_width', 2) > 2:
++            selected = [actions[0]]
++            nearest = distance
++            available = costs[ids].isfinite() & (distance > 0)
++            for _ in range(self.ab_width - 1):
++                if not bool(available.any()):
++                    break
++                pick = (nearest * quality).masked_fill(~available, -1).argmax()
++                selected.append(pool[ids[pick]])
++                available[pick] = False
++                newest = (prefix - selected[-1][:4]).square().mean((1, 2))
++                nearest = torch.minimum(nearest, newest)
++            return super().gradient_step(torch.stack(selected), goal, feasible)
+         second = pool[ids[diversity.argmax()]]
+         return super().gradient_step(torch.stack((actions[0], second)), goal, feasible)
+ 
