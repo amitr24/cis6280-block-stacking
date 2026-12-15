@@ -1,0 +1,34 @@
+diff --git a/assignment/training/planning/evaluate.py b/assignment/training/planning/evaluate.py
+index d7030c7..6f6a38f 100644
+--- a/assignment/training/planning/evaluate.py
++++ b/assignment/training/planning/evaluate.py
+@@ -74,6 +74,12 @@ def make_agent(kind, checkpoint, world_model, config):
+             import torch
+             torch.use_deterministic_algorithms(True)
+             torch.backends.cudnn.benchmark = False
++            if kwargs.pop('accept', False):
++                from experiments.official.acceptance import AcceptanceAgent
++                TrioAgent = AcceptanceAgent
++            elif 'budget' in kwargs:
++                from experiments.official.fixed_budget import FixedBudgetAgent
++                TrioAgent = FixedBudgetAgent
+             _worker[key] = TrioAgent(checkpoint, 'cuda', **kwargs)
+         elif kind == 'goal':
+             _worker[key] = GoalPlanningAgent(checkpoint, 'cuda', **kwargs)
+diff --git a/experiments/official/trio.py b/experiments/official/trio.py
+index b699680..e040b3b 100644
+--- a/experiments/official/trio.py
++++ b/experiments/official/trio.py
+@@ -74,7 +74,11 @@ class TrioAgent(VariantAgent):
+         distance = (prefix - actions[:1, :4]).square().mean((1, 2))
+         quality = torch.linspace(1., .25, 16, device=pool.device)
+         diversity = (distance * quality).masked_fill(~costs[ids].isfinite(), -1)
+-        second = pool[ids[diversity.argmax()]]
++        second_id = ids[diversity.argmax()]
++        if getattr(self, 'check_proposals', False):
++            first_id = (pool[:, :4] - actions[0, :4]).square().sum((1, 2)).argmin()
++            self.parent_ids = torch.stack((first_id, second_id))
++        second = pool[second_id]
+         return super().gradient_step(torch.stack((actions[0], second)), goal, feasible)
+ 
+     def adjust_score(self, score, pred):

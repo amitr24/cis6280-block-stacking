@@ -1,0 +1,46 @@
+{
+  "episodes": 96,
+  "timing_pairs": 36,
+  "acceptance": {
+    "mean": 1.5416666666666667,
+    "reached_two": 48,
+    "reached_three": 19,
+    "two_to_three": 0.3958333333333333,
+    "ta_ratio": 1.9135518897473376
+  },
+  "evenly_spaced": {
+    "mean": 1.5208333333333333,
+    "reached_two": 50,
+    "reached_three": 16,
+    "two_to_three": 0.32,
+    "ta_ratio": 1.9022238463144707
+  },
+  "placement": {
+    "mean": 1.7916666666666667,
+    "reached_two": 60,
+    "reached_three": 26,
+    "two_to_three": 0.43333333333333335,
+    "ta_ratio": 1.8398413029860097
+  },
+  "vs_evenly_spaced": {
+    "delta": 0.020833333333333332,
+    "ci95": [
+      -0.05208333333333333,
+      0.09375
+    ]
+  },
+  "vs_placement": {
+    "delta": -0.25,
+    "ci95": [
+      -0.47916666666666663,
+      -0.02083333333333333
+    ]
+  },
+  "proposal_counts": {
+    "proposed": 12096,
+    "accepted": 11992,
+    "no_improvement": 56,
+    "excess_deviation": 1,
+    "unstable": 47
+  }
+}

@@ -1,0 +1,44 @@
+diff --git a/assignment/training/planning/evaluate.py b/assignment/training/planning/evaluate.py
+index d7030c7..ba0dba5 100644
+--- a/assignment/training/planning/evaluate.py
++++ b/assignment/training/planning/evaluate.py
+@@ -74,6 +74,16 @@ def make_agent(kind, checkpoint, world_model, config):
+             import torch
+             torch.use_deterministic_algorithms(True)
+             torch.backends.cudnn.benchmark = False
++            if 'reserve' in kwargs:
++                from experiments.official.placement_budget import PlacementBudgetAgent
++                if kwargs.pop('wide', False):
++                    from experiments.official.thirdbox import ThirdBoxAgent
++                    TrioAgent = ThirdBoxAgent
++                else:
++                    TrioAgent = PlacementBudgetAgent
++            elif 'budget' in kwargs:
++                from experiments.official.fixed_budget import FixedBudgetAgent
++                TrioAgent = FixedBudgetAgent
+             _worker[key] = TrioAgent(checkpoint, 'cuda', **kwargs)
+         elif kind == 'goal':
+             _worker[key] = GoalPlanningAgent(checkpoint, 'cuda', **kwargs)
+diff --git a/experiments/official/agent.py b/experiments/official/agent.py
+index 8e7d5e2..3b19528 100644
+--- a/experiments/official/agent.py
++++ b/experiments/official/agent.py
+@@ -215,6 +215,9 @@ class ScoringAgent(GoalPlanningAgent):
+         return pred.float()
+ 
+     @torch.no_grad()
++    def candidate_count(self, z):
++        return self.candidates
++
+     def step(self, frame):
+         if self.goals is None:
+             raise RuntimeError('reset with frozen goals before step')
+@@ -233,7 +236,7 @@ class ScoringAgent(GoalPlanningAgent):
+         self.goal_trace.append(self.index)
+         observed_distance = float((z-goal).square().sum()) if self.recover else 0.
+         recovering = self.recover and self.recovery_active(observed_distance, old_index)
+-        n = self.recovery_candidates if recovering else self.candidates
++        n = self.recovery_candidates if recovering else self.candidate_count(z)
+         ctx = [self.history[0]]*(self.policy.cfg.context-len(self.history))+self.history
+         a = self.policy.sample(torch.stack(ctx)[None].expand(n, -1, -1),
+                                self.generate, self.n_steps, self.lag, self.generator, self._extra(n))

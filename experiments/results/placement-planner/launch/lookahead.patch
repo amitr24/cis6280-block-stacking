@@ -1,0 +1,21 @@
+diff --git a/assignment/training/planning/evaluate.py b/assignment/training/planning/evaluate.py
+index d7030c7..afb3048 100644
+--- a/assignment/training/planning/evaluate.py
++++ b/assignment/training/planning/evaluate.py
+@@ -74,6 +74,16 @@ def make_agent(kind, checkpoint, world_model, config):
+             import torch
+             torch.use_deterministic_algorithms(True)
+             torch.backends.cudnn.benchmark = False
++            if 'reserve' in kwargs:
++                from experiments.official.placement_budget import PlacementBudgetAgent
++                if kwargs.pop('ahead', False):
++                    from experiments.official.subgoal_lookahead import LookaheadPlacementAgent
++                    TrioAgent = LookaheadPlacementAgent
++                else:
++                    TrioAgent = PlacementBudgetAgent
++            elif 'budget' in kwargs:
++                from experiments.official.fixed_budget import FixedBudgetAgent
++                TrioAgent = FixedBudgetAgent
+             _worker[key] = TrioAgent(checkpoint, 'cuda', **kwargs)
+         elif kind == 'goal':
+             _worker[key] = GoalPlanningAgent(checkpoint, 'cuda', **kwargs)

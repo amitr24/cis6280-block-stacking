@@ -1,0 +1,17 @@
+# Placement-triggered planner
+
+The [report-ready Methods text](METHODS.tex) describes the placement planner that scored **1.673 mean peak boxes** on 900 validation episodes at **1.86× matched TA compute**. The configuration is 128 candidates with up to 47 scheduled and 16 reserved refinement attempts. Results use the benchmark peak count. Compute uses 579 saved matched episodes on RTX A6000s for the full comparison.
+
+| Run | Episodes | Planner | Mean peak boxes | Matched reference |
+|---|---:|---|---:|---:|
+| Full | 900 | Placement-triggered | 1.673 | 1.617 evenly spaced |
+| Pilot | 96 | Placement-triggered | 1.792 | 1.521 evenly spaced |
+| Pilot | 96 | Proposal acceptance | 1.542 | 1.521 evenly spaced |
+| Pilot | 96 | Placement plus acceptance | 1.708 | 1.792 placement |
+| Pilot | 96 | Third-box candidate expansion | 1.583 | 1.604 placement |
+| Pilot | 96 | Subgoal lookahead | 1.646 | 1.604 placement |
+
+The lookahead gain is +0.042 boxes (paired 95% scene bootstrap interval −0.177 to +0.271) at 1.82× TA compute on 42 matched episodes. The lookahead and third-box pilots use a different 32-scene subset from the placement and acceptance pilots. Compare each with its own matched control. The `acceptance` key in the expansion pilot's raw summary refers to that pilot's candidate-expansion arm.
+
+The `episodes` folders contain unchanged evaluator JSON content with shortened filenames. The `source` folders and `launch` patches record changes relative to frozen commit `34f90ce059daceb3a4851074bcf5eb11e13607b3`. For the 900-episode placement run, apply `launch/placement.patch` and copy `source/placement32-repo/{fixed_budget,placement_budget}.py` into `experiments/official` in a separate checkout of that commit. Use the frozen policy, world model, and goals from the [Stage 5 instructions](../../official/README.md). Set `PLACEMENT_OUT` to an existing output directory for the trigger logs. Use the Stage 5 evaluate.py command with the config from `experiments/official/config.json` plus `"reserve":16`. The distributed launch in `launch/placement900-all-fresh.sbatch` records the exact partitions used. These are post-freeze validation experiments.
+

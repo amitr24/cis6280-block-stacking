@@ -1,0 +1,39 @@
+{
+  "episodes": 96,
+  "timing_pairs": 42,
+  "lookahead": {
+    "mean": 1.6458333333333333,
+    "reached_two": 51,
+    "reached_three": 18,
+    "two_to_three": 0.35294117647058826,
+    "ta_ratio": 1.8163219825280799
+  },
+  "evenly_spaced": {
+    "mean": 1.53125,
+    "reached_two": 47,
+    "reached_three": 14,
+    "two_to_three": 0.2978723404255319,
+    "ta_ratio": 1.8926724906400427
+  },
+  "placement": {
+    "mean": 1.6041666666666667,
+    "reached_two": 52,
+    "reached_three": 17,
+    "two_to_three": 0.3269230769230769,
+    "ta_ratio": 1.8258156534141556
+  },
+  "vs_evenly_spaced": {
+    "delta": 0.11458333333333333,
+    "ci95": [
+      -0.08333333333333333,
+      0.3125
+    ]
+  },
+  "vs_placement": {
+    "delta": 0.04166666666666667,
+    "ci95": [
+      -0.17708333333333334,
+      0.2708333333333333
+    ]
+  }
+}
