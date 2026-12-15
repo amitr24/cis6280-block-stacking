@@ -16,10 +16,10 @@ def main():
     args = parser.parse_args()
     report = json.loads(args.report.read_text(encoding="utf-8"))
     rows = report["results"]
-    figure, axis = plt.subplots(figsize=(7, 4.4), layout="constrained")
+    figure, axis = plt.subplots(figsize=(7.6, 5), layout="constrained")
     for counts, widths, label, marker in (
-        ([16, 32, 64, 128, 192], [2] * 5, "Vary candidate count", "o"),
-        ([128] * 3, [2, 4, 8], "Vary refinement width", "s"),
+        ([16, 32, 64, 128, 192], [2] * 5, "Vary candidates, refine 2", "o"),
+        ([128] * 3, [2, 4, 8], "Generate 128, vary gradient width", "s"),
     ):
         points = [rows[f"placement_{n}_top{k}"] for n, k in zip(counts, widths)]
         axis.plot([p["ta_ratio"] for p in points], [p["mean"] for p in points],
@@ -31,11 +31,13 @@ def main():
                           xytext=(4, 5 if marker == "o" else -11),
                           textcoords="offset points", fontsize=8)
     axis.axvline(3, color="0.45", linestyle="--", label="3× compute cap")
-    axis.set(xlabel=f"Agent time relative to Baseline Planner ({report['timing_pairs']} matched episodes)",
+    axis.set(xlabel="Agent time relative to Baseline Planner",
              ylabel="Mean peak boxes (96 episodes)")
-    axis.set_title("Placement with subgoal lookahead")
+    figure.suptitle("Placement with subgoal lookahead", fontsize=14)
+    axis.set_title("Point labels show candidates generated per decision /\n"
+                   "maximum trajectories refined per gradient update", fontsize=10, pad=9)
     axis.grid(alpha=.2)
-    axis.legend()
+    axis.legend(loc="lower right", bbox_to_anchor=(.94, .02), fontsize=9)
     figure.savefig(args.output, dpi=200)
 
 
