@@ -76,8 +76,10 @@ The released policy, world model, and goal images stay frozen. At evaluation, th
 | Evidence | What it measures |
 |---|---|
 | [Experiment A · matched ablations](experiments/results/placement-planner/experiment-a/comparison_with_lookahead.json) | Staged deterministic components, including placement with and without lookahead, on the same 96 episodes |
-| [Experiment B · lookahead compute curve](experiments/results/placement-planner/experiment-b/lookahead-curve/score_vs_compute.png) · [data](experiments/results/placement-planner/experiment-b/lookahead-curve/comparison.json) | Seven candidate-count and width settings on 96 episodes. The 192-candidate, width-two setting scored 1.760 at 2.24× compute on this sweep. |
+| **Experiment B** · [placement curve](experiments/results/placement-planner/experiment-b/score_vs_compute.png) · [lookahead curve](experiments/results/placement-planner/experiment-b/lookahead-curve/score_vs_compute.png) · [lookahead data](experiments/results/placement-planner/experiment-b/lookahead-curve/comparison.json) | Score versus compute on the same 96 validation episodes. Lookahead at 192 / 2 scored 1.760 mean peak boxes at 2.24× Baseline Planner compute. |
 | [Full validation and pilot archive](experiments/results/placement-planner/) | Episode reports, exact configurations, and reproduction scripts |
+
+On both Experiment B graphs, **192 / 2** means the planner generates **192 candidate action sequences per decision** and refines **up to 2 trajectories per gradient update**. The horizontal axis measures agent time relative to the Baseline Planner.
 
 ## Course repository
 
